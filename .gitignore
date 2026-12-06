@@ -3,3 +3,4 @@ __pycache__/
 .codex-tmp/
 android/build/
 android/*.apk
+android/*.apk.idsig

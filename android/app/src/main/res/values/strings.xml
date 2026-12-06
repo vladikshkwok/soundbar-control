@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Soundbar Q600F</string>
+    <string name="connect">Подключить</string>
+    <string name="disconnect">Отключить</string>
+    <string name="refresh">Обновить состояние</string>
+    <string name="status_idle">Не подключено</string>
+    <string name="connecting">Подключение…</string>
+    <string name="connected_format">Подключено: %1$s</string>
+    <string name="model_mismatch_format">Подключено: %1$s (модель не HW-Q600F)</string>
+    <string name="error_format">Ошибка: %1$s</string>
+    <string name="bluetooth_off">Включи Bluetooth</string>
+    <string name="no_devices">Нет сохранённых устройств</string>
+    <string name="connect_first">Сначала подключись к саундбару</string>
+    <string name="permission_denied">Нужно разрешение Bluetooth</string>
+    <string name="mode_section">Режим звука</string>
+    <string name="woofer_section">Сабвуфер</string>
+    <string name="woofer_format">Сабвуфер: %1$d</string>
+    <string name="levels_section">Уровни каналов</string>
+    <string name="level_format">Уровень %1$d: %2$s</string>
+    <string name="rear_format">Тыл: %1$s</string>
+</resources>

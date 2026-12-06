@@ -58,3 +58,18 @@ python -m unittest test_soundbar
 ```
 
 Юнит-тесты не требуют Bluetooth.
+
+## Android-приложение
+
+В `android/` — нативное приложение (Java, RFCOMM SPP) с тем же протоколом:
+список сохранённых устройств, подключение, режим звука, уровень сабвуфера
+и уровни каналов. Громкость — ползунок Windows/AVRCP, как и в CLI.
+
+Сборка (нужны JDK и Android SDK с build-tools/platform; Gradle не требуется):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+```
+
+Результат — `android/soundbar-control.apk` (подписан debug-ключом).
+Установка: `adb install -r android\soundbar-control.apk`.

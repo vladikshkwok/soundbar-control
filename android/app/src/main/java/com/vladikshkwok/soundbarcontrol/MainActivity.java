@@ -31,6 +31,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -101,7 +102,7 @@ public class MainActivity extends Activity {
     private static final int SERVICE_TEST_STEPS = 9;
 
     /** MAC саундбара (в паре телефон может хранить его под другим именем). */
-    private static final String SOUNDBAR_MAC = "AC:33:28:C6:B1:26";
+    // MAC саундбара не фиксирован: определяется по имени (soundbar / q-series / q600)
 
     /** Пауза между кадрами меню-последовательности, мс. */
     private static final long FRAME_GAP_MS = 60;
@@ -128,6 +129,8 @@ public class MainActivity extends Activity {
     private TextView trebleValue, bassValue, centerValue, frontTopValue, rearValue;
     private ToggleSwitch voiceSwitch, nightSwitch, groupingSwitch, privateRearSwitch, virtualSwitch, drcSwitch;
     private final List<TextView> rearCells = new ArrayList<>();
+    /** Первый колбэк спиннера приходит сам, без действия пользователя. */
+    private boolean firstSpinnerFire = true;
     private boolean rearConnected = true;
 
     // ----- состояние, которое саундбар не сообщает (приложение держит само) -----
@@ -662,6 +665,20 @@ public class MainActivity extends Activity {
         logPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(logPage);
         Section logSec = addSection(logPage, R.drawable.ic_notes, "Журнал");
+        Button scanBtn = pillButton("Скан команд EE 1…36", false);
+        scanBtn.setOnClickListener(v -> scanCommands());
+        Button reset13 = pillButton("13 → 0", false);
+        reset13.setOnClickListener(v -> {
+            if (client != null && client.isConnected()) {
+                client.send(new byte[]{(byte) 0xFF, (byte) 0xEE, 0x05, 0x13, 0, 0, 0, 0, 0});
+                log("Отправлено: EE 13 → 0");
+            }
+        });
+        LinearLayout scanRow = new LinearLayout(this);
+        scanRow.setGravity(Gravity.END);
+        scanRow.addView(reset13);
+        scanRow.addView(scanBtn);
+        logSec.content.addView(scanRow, rowParams(dp(8)));
         logText = new TextView(this);
         logText.setTextSize(12);
         logText.setTextColor(TEXT_DIM);
@@ -1070,6 +1087,49 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Скан неизвестных EE-команд (1…36, кроме 1/2 — запрос состояния и 4/5/6 —
+     * режим/саб/EQ): на каждую отвечающую команду саундбар пришлёт кадр или
+     * изменит состояние — по журналу найдём коды тона/каналов/тумблеров.
+     */
+    private void scanCommands() {
+        if (client == null || !client.isConnected()) {
+            log("Скан: нет соединения");
+            return;
+        }
+        if (sessionRunning) {
+            log("Идёт предыдущая команда, подождите…");
+            return;
+        }
+        sessionRunning = true;
+        Thread t = new Thread(() -> {
+            try {
+                log("=== СКАН EE-КОМАНД НАЧАТ ===");
+                int[] probes = {1, 0x0B, 0x64};
+                for (int cmd = 1; cmd <= 0x24; cmd++) {
+                    if (cmd == 1 || cmd == 2 || cmd == 4 || cmd == 5 || cmd == 6
+                            || cmd == 0x14 || cmd == 0x15) {
+                        continue;
+                    }
+                    for (int p : probes) {
+                        log(">>> скан: команда " + cmd + " payload " + p);
+                        client.send(new byte[]{(byte) 0xFF, (byte) 0xEE, 0x05, (byte) cmd,
+                                (byte) p, 0, 0, 0, 0});
+                        try {
+                            Thread.sleep(350);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                    }
+                }
+                log("=== СКАН ЗАВЕРШЁН ===");
+            } finally {
+                sessionRunning = false;
+            }
+        });
+        t.start();
+    }
+
     private String toggleName(int item) {
         String[] names = { "VOICE ENHANCE", "NIGHT MODE", "SYNC", "SOUND GROUPING", "PRIVATE REAR", "VIRTUAL" };
         return names[item];
@@ -1172,8 +1232,13 @@ public class MainActivity extends Activity {
 
     private boolean isSoundbar(BluetoothDevice d) {
         try {
-            if (d.getAddress() != null && d.getAddress().equalsIgnoreCase(SOUNDBAR_MAC)) return true;
-            return d.getName() != null && d.getName().toUpperCase().contains("Q600F");
+            // по имени: MAC меняется при перепаривании (старый AC:…:B1:26 оказался наушниками)
+            String n = d.getName();
+            if (n != null) {
+                String s = n.toLowerCase(java.util.Locale.US);
+                if (s.contains("soundbar") || s.contains("q-series") || s.contains("q600")) return true;
+            }
+            return false;
         } catch (SecurityException e) {
             return false;
         }
@@ -1212,8 +1277,18 @@ public class MainActivity extends Activity {
         ArrayAdapter<String> ap = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, names);
         ap.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         deviceSpinner.setAdapter(ap);
+        // саундбар выбирается и подключается сам, руками выбирать не нужно
+        for (int i = 0; i < devices.size(); i++) {
+            if (isSoundbar(devices.get(i))) {
+                deviceSpinner.setSelection(i, false);
+                connectTo(devices.get(i));
+                break;
+            }
+        }
         deviceSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                // первый колбэк при layout пропускаем — автоконнект уже сделан явно
+                if (firstSpinnerFire) { firstSpinnerFire = false; return; }
                 if (position < devices.size()) connectTo(devices.get(position));
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
@@ -1306,11 +1381,22 @@ public class MainActivity extends Activity {
     }
 
     private void log(String s) {
+        String stamp = new java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+                .format(new java.util.Date());
+        final String line = stamp + " " + s;
+        try (java.io.FileWriter fw = new java.io.FileWriter(
+                new java.io.File(getExternalFilesDir(null), "spp.log"), true)) {
+            fw.write(line + "\n");
+        } catch (IOException ignored) {
+            // нет доступа — лог только на экране
+        }
         if (logText == null) return;
-        String old = logText.getText().toString();
-        String next = old + s + "\n";
-        if (next.length() > 4000) next = next.substring(next.length() - 4000);
-        logText.setText(next);
+        runOnUiThread(() -> {
+            String old = logText.getText().toString();
+            String next = old + s + "\n";
+            if (next.length() > 4000) next = next.substring(next.length() - 4000);
+            logText.setText(next);
+        });
     }
 
     private int dp(int v) {

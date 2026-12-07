@@ -198,11 +198,6 @@ public final class SoundbarClient {
         sendSet(6, payload[0], payload[1], payload[2], payload[3], payload[4]);
     }
 
-    /** Синхронизация: EE 0x46, BCD-значение (максимум 0x97; точная шкала уточняется на устройстве). */
-    public void setSyncBcd(int bcd) {
-        sendSet(0x46, bcd & 0xFF, 0, 0, 0, 0);
-    }
-
     // ---------- F3-команды (кадры ключей 0xF3) ----------
 
     /** Сырой F3-кадр: keyA2=0xF3, keyB2=cmd, data0/data1. */
@@ -215,18 +210,6 @@ public final class SoundbarClient {
 
     /** Открыть страницу CH LEVEL (F3 0x34 -> страница 0x10). */
     public void openChLevel() { sendMenuKey(0x34, 0, 0); }
-
-    /** Открыть страницу SYNC (F3 0x36 -> страница 0x0d). */
-    public void openSyncPage() { sendMenuKey(0x36, 0, 0); }
-
-    /** Открыть страницу сабвуфера (F3 0x37 -> страница 4). */
-    public void openWooferPage() { sendMenuKey(0x37, 0, 0); }
-
-    /** Открыть эквалайзер (F3 0x3c). */
-    public void openEq() { sendMenuKey(0x3c, 0, 0); }
-
-    /** Открыть сервис-монитор (F5 0x47): в прошивке там пункт «U TST» / SPEAKER UNIT TEST. */
-    public void openServiceMonitor() { sendMenuItem(0x47, 0); }
 
     /** Вверх/увеличить значение (F3 0x1b): в меню — заголовок→значение, на значении — флип/инкремент. */
     public void adjustUp() { sendMenuKey(0x1b, 0, 0); }
@@ -246,7 +229,7 @@ public final class SoundbarClient {
     // ---------- F5-кадры (пункты меню) ----------
 
     /** Кадр меню-пункта: keyA2=0xF5, keyB2=item, data0 = под-значение.
-     *  Рабочие пункты: 0x46 = SYNC (sub = BCD-значение), 0x47 = сервис-монитор,
+     *  Используется один пункт: 0x19 = меню настроек. Прочие известные пункты прошивки: 0x46 = SYNC (sub = BCD-значение), 0x47 = сервис-монитор,
      *  0x48 = страница «OFF». Остальные известные пункты закрывают меню. */
     public void sendMenuItem(int item, int sub) {
         sendKeyFrame(0xF5, item, sub, 0);

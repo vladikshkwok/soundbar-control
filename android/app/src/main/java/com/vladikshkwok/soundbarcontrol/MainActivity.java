@@ -92,6 +92,14 @@ public class MainActivity extends Activity {
     private static final int ITEM_VOICE = 0, ITEM_NIGHT = 1, ITEM_SYNC = 2,
             ITEM_GROUPING = 3, ITEM_PRIVATE = 4, ITEM_VIRTUAL = 5;
 
+    /**
+     * Сервис-монитор (F5 0x47): сколько нажатий «Далее» до пункта теста динамиков.
+     * По порядку строк в прошивке: WLS TST, PEQ OFF, BC NUM, F FIX, W FIX,
+     * TW BYPASS, MID BYPASS, WF BYPASS, FIX CH, U TST → 9. Проверяется на дисплее саундбара;
+     * если не совпало — меню открывается кнопкой «Сервис-меню» и листается вручную.
+     */
+    private static final int SERVICE_TEST_STEPS = 9;
+
     /** MAC саундбара (в паре телефон может хранить его под другим именем). */
     private static final String SOUNDBAR_MAC = "AC:33:28:C6:B1:26";
 
@@ -519,7 +527,7 @@ public class MainActivity extends Activity {
         pages.add(tonePage);
 
         Section mapSec = addSection(tonePage, R.drawable.ic_speaker_group, "Схема динамиков");
-        mapSec.content.addView(hint("Какой динамик за что отвечает: «атмосфера» — верхний фронт для Atmos-эффектов, «тыл» — задние колонки. Без тыловых колонок тыл не звучит."));
+        mapSec.content.addView(hint("Какой динамик за что отвечает: «атмосфера» — верхний фронт для Atmos-эффектов, «тыл» — задние колонки. Без тыловых колонок тыл не звучит. Тап по динамику — сервисный тест (SPEAKER UNIT TEST): шум идёт по динамикам по очереди, на дисплее саундбара видно, какой звучит. Если тест не тот — листай сервис-меню кнопками ниже и запускай вручную."));
         GridLayout mapGrid = new GridLayout(this);
         mapGrid.setColumnCount(3);
         String[][] mapRows = {
@@ -538,6 +546,7 @@ public class MainActivity extends Activity {
                     rearCells.add(cell);
                     cell.setAlpha(rearConnected ? 1f : 0.35f);
                 }
+                cell.setOnClickListener(v -> testSpeaker());
                 mapGrid.addView(cell, mapCellParams());
             }
         }
@@ -552,6 +561,23 @@ public class MainActivity extends Activity {
         mapBtnRow.setGravity(Gravity.END);
         mapBtnRow.addView(rearToggle);
         mapSec.content.addView(mapBtnRow, rowParams(dp(8)));
+        // Ручное управление сервис-меню: пункт теста ищем по дисплею саундбара.
+        Button svcOpen = pillButton("Сервис", false);
+        svcOpen.setOnClickListener(v -> runSession("Сервис-меню открыто", () -> frame(() -> client.openServiceMonitor())));
+        Button svcNext = pillButton("Далее", false);
+        svcNext.setOnClickListener(v -> runSession("Сервис-меню: следующий пункт", () -> frame(() -> client.navNext())));
+        Button svcRun = pillButton("Запустить", true);
+        svcRun.setOnClickListener(v -> runSession("Запуск пункта сервис-меню", () -> {
+            frame(() -> client.adjustUp());
+            frame(() -> client.sendEnter());
+        }));
+        LinearLayout svcRow = new LinearLayout(this);
+        LinearLayout.LayoutParams svcParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        svcParams.setMargins(dp(3), 0, dp(3), 0);
+        svcRow.addView(svcOpen, svcParams);
+        svcRow.addView(svcNext, svcParams);
+        svcRow.addView(svcRun, svcParams);
+        mapSec.content.addView(svcRow, rowParams(dp(8)));
 
         Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон");
         toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ. НЧ (BASS) — тональный баланс низов, а не громкость сабвуфера (она отдельно, на «Главной»)."));
@@ -1026,6 +1052,22 @@ public class MainActivity extends Activity {
     /** Переключатель: меню настроек → пункт → строка значения → флип → Enter. */
     private void sendToggle(int item, boolean checked) {
         runSession(toggleName(item) + " → " + (checked ? "ON" : "OFF"), () -> toggleFrames(item, checked));
+    }
+
+    /**
+     * Тап по динамику на схеме: сервис-монитор → пункт теста динамиков → запуск.
+     * Сам тест прошивки идёт по динамикам по очереди (FRONT L → FRONT R → MID…),
+     * на дисплее саундбара видно текущий динамик.
+     */
+    private void testSpeaker() {
+        runSession("Тест динамиков запущен", () -> {
+            frame(() -> client.openServiceMonitor());
+            for (int i = 0; i < SERVICE_TEST_STEPS; i++) {
+                frame(() -> client.navNext());
+            }
+            frame(() -> client.adjustUp());
+            frame(() -> client.sendEnter());
+        });
     }
 
     private String toggleName(int item) {

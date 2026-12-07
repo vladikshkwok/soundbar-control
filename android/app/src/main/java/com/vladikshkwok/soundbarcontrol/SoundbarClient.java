@@ -194,6 +194,9 @@ public final class SoundbarClient {
     /** Открыть эквалайзер (F3 0x3c). */
     public void openEq() { sendMenuKey(0x3c, 0, 0); }
 
+    /** Открыть сервис-монитор (F5 0x47): в прошивке там пункт «U TST» / SPEAKER UNIT TEST. */
+    public void openServiceMonitor() { sendMenuItem(0x47, 0); }
+
     /** Вверх/увеличить значение (F3 0x1b): в меню — заголовок→значение, на значении — флип/инкремент. */
     public void adjustUp() { sendMenuKey(0x1b, 0, 0); }
 

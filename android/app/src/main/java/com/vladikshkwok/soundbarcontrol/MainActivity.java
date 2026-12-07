@@ -5,6 +5,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.ClipDrawable;
 import android.graphics.drawable.Drawable;
@@ -12,13 +13,15 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
@@ -32,24 +35,28 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Пульт Samsung HW-Q600F по SPP. Тёмная тема, карточки, нижнее меню-вкладки.
+ * Пульт Samsung HW-Q600F по SPP. Material Design 3 (тёмная тема, бирюзовый акцент):
+ * плоские поверхности, карточки, нижняя навигация с индикатором, M3-чипы/свитчи/слайдеры.
  * Логика команд — в {@link SoundbarClient}, протокол подтверждён реверсом прошивки.
  */
 public class MainActivity extends Activity {
 
-    // ----- палитра -----
-    private static final int BG_TOP = 0xFF0C1220;
-    private static final int BG_BOTTOM = 0xFF16203A;
-    private static final int CARD_BG = 0xFF141C2F;
-    private static final int CARD_STROKE = 0xFF223052;
-    private static final int CHIP_BG = 0xFF1E2A44;
-    private static final int TRACK = 0xFF26334E;
-    private static final int ACCENT = 0xFF2DD4BF;
-    private static final int ACCENT_DIM = 0xFF14B8A6;
-    private static final int TEXT_MAIN = 0xFFE8EEF9;
-    private static final int TEXT_DIM = 0xFF8A97B0;
-    private static final int TRACK_OFF = 0xFF2A3450;
-    private static final int THUMB_OFF = 0xFF566179;
+    // ----- палитра Material 3 (тёмная, сид — бирюзовый) -----
+    private static final int SURFACE = 0xFF0F1615;            // фон страницы
+    private static final int SURFACE_CARD = 0xFF16211F;       // карточки
+    private static final int SURFACE_HIGH = 0xFF1E2B28;       // чипы, поля, неактивный трек свитча
+    private static final int SURFACE_HIGHEST = 0xFF2A3734;    // неактивный трек слайдера
+    private static final int OUTLINE = 0xFF31403C;            // обводки
+    private static final int PRIMARY = 0xFF4FE0CB;
+    private static final int ON_PRIMARY = 0xFF003930;
+    private static final int PRIMARY_CONTAINER = 0xFF00514A;
+    private static final int ON_PRIMARY_CONTAINER = 0xFF7CF9E8;
+    private static final int TEXT = 0xFFE3EBE8;
+    private static final int TEXT_DIM = 0xFFA6B4B0;
+    private static final int TEXT_FAINT = 0xFF75837F;
+    private static final int ERROR = 0xFFFFB4AB;
+    private static final int ERROR_CONTAINER = 0xFF421B17;
+    private static final int SWITCH_THUMB_OFF = 0xFF93A5A1;
 
     private static final String[] MODES = { "STANDARD", "SURROUND", "GAME PRO", "ADAPTIVE", "DTS VIRTUAL:X" };
     private static final int[] MODE_CODES = { 0, 6, 8, 9, 10 };
@@ -83,7 +90,7 @@ public class MainActivity extends Activity {
     private TextView statusDot;
     private final List<Button> modeButtons = new ArrayList<>();
     private final List<View> pages = new ArrayList<>();
-    private final List<View> tabs = new ArrayList<>();
+    private final List<TabItem> tabs = new ArrayList<>();
     private int activeMode = -1;
     private int activeTab = TAB_HOME;
     private SeekBar wooferBar, syncBar;
@@ -102,11 +109,16 @@ public class MainActivity extends Activity {
 
     private volatile boolean sessionRunning;
 
+    /** Элемент нижней навигации: пилюля-индикатор + иконка + подпись. */
+    private static class TabItem {
+        FrameLayout pill;
+        ImageView icon;
+        TextView label;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().setStatusBarColor(BG_TOP);
-        getWindow().setNavigationBarColor(BG_TOP);
         setContentView(buildUi());
         requestBtPermission();
         log("Приложение готово. Нажмите «Подключить».");
@@ -135,20 +147,28 @@ public class MainActivity extends Activity {
         LinearLayout card, content;
     }
 
-    private Section addSection(LinearLayout parent, String emoji, String title) {
+    private Section addSection(LinearLayout parent, int iconRes, String title) {
         Section s = new Section();
         s.card = card();
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = sectionTitle(emoji, title);
-        header.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(iconRes);
+        icon.setColorFilter(PRIMARY);
+        icon.setLayoutParams(new LinearLayout.LayoutParams(dp(20), dp(20)));
+        header.addView(icon);
+        TextView t = sectionTitle(title);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        tp.leftMargin = dp(12);
+        header.addView(t, tp);
         s.card.addView(header);
         s.content = new LinearLayout(this);
         s.content.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cp.topMargin = dp(10);
+        cp.topMargin = dp(12);
         s.card.addView(s.content, cp);
         parent.addView(s.card);
         return s;
@@ -157,28 +177,33 @@ public class MainActivity extends Activity {
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { BG_TOP, BG_BOTTOM });
-        root.setBackground(bg);
+        root.setBackgroundColor(SURFACE);
+        // отступы под системные панели (status bar / жест-бар)
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top = insets.getSystemWindowInsetTop();
+            int bottom = insets.getSystemWindowInsetBottom();
+            v.setPadding(dp(16), Math.max(dp(16), top + dp(12)), dp(16), Math.max(dp(8), bottom));
+            return insets;
+        });
 
-        int pad = dp(14);
-        int statusBar = getResources().getDimensionPixelSize(
-                getResources().getIdentifier("status_bar_height", "dimen", "android"));
-        int navBar = getResources().getDimensionPixelSize(
-                getResources().getIdentifier("navigation_bar_height", "dimen", "android"));
-        root.setPadding(pad, Math.max(pad, statusBar) + dp(4), pad, Math.max(pad, navBar));
-
-        // ----- шапка: заголовок + статус-чип -----
+        // ----- шапка: иконка + заголовок + статус-чип -----
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_bluetooth);
+        logo.setColorFilter(PRIMARY);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        lp.rightMargin = dp(12);
+        header.addView(logo, lp);
         TextView title = new TextView(this);
-        title.setText("🔊 HW-Q600F");
+        title.setText("HW-Q600F");
         title.setTextSize(22);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        title.setTextColor(TEXT_MAIN);
+        title.setTextColor(TEXT);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        statusText = chip("Отключено", 11);
+        statusText = chip("Отключено", 12);
+        setChipStyle(statusText, SURFACE_HIGH, TEXT_DIM);
         header.addView(statusText);
         root.addView(header);
 
@@ -186,7 +211,7 @@ public class MainActivity extends Activity {
         subtitle.setText("Bluetooth-пульт саундбара");
         subtitle.setTextSize(12);
         subtitle.setTextColor(TEXT_DIM);
-        subtitle.setPadding(dp(2), dp(2), 0, dp(10));
+        subtitle.setPadding(dp(2), dp(4), 0, dp(12));
         root.addView(subtitle);
 
         // ----- карточка подключения -----
@@ -198,15 +223,16 @@ public class MainActivity extends Activity {
         connRow.addView(deviceSpinner, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         connectButton = pillButton("Подключить", true);
         connectButton.setOnClickListener(v -> connect());
-        LinearLayout.LayoutParams cb = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cb.leftMargin = dp(10);
+        LinearLayout.LayoutParams cb = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cb.leftMargin = dp(12);
         connRow.addView(connectButton, cb);
         conn.addView(connRow);
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
-        statusDot = dot(THUMB_OFF);
+        statusDot = dot(TEXT_FAINT);
         statusRow.addView(statusDot);
         statusDetail = new TextView(this);
         statusDetail.setText("");
@@ -214,7 +240,7 @@ public class MainActivity extends Activity {
         statusDetail.setTextColor(TEXT_DIM);
         statusDetail.setPadding(dp(8), 0, 0, 0);
         statusRow.addView(statusDetail);
-        conn.addView(statusRow, rowParams(dp(10)));
+        conn.addView(statusRow, rowParams(dp(12)));
         root.addView(conn);
 
         // ----- контент (страницы) -----
@@ -229,28 +255,52 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
         root.addView(scroll, sp);
 
-        // ----- нижнее меню -----
+        // ----- нижняя навигация (M3 Navigation Bar) -----
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setBackgroundColor(BG_TOP);
-        View bottomSep = new View(this);
-        bottomSep.setBackgroundColor(CARD_STROKE);
-        root.addView(bottomSep, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
-        String[] tabTitles = { "🏠\nГлавная", "🎚\nЭквалайзер", "🎼\nТон/каналы", "🎛\nНастройки", "📝\nЖурнал" };
+        bottomBar.setBackgroundColor(SURFACE_CARD);
+        int[] tabIcons = { R.drawable.ic_home, R.drawable.ic_equalizer, R.drawable.ic_tune,
+                R.drawable.ic_settings, R.drawable.ic_notes };
+        String[] tabTitles = { "Главная", "Эквалайзер", "Тон/каналы", "Настройки", "Журнал" };
         int[] tabPages = { TAB_HOME, TAB_EQ, TAB_TONE, TAB_SETTINGS, TAB_LOG };
         for (int i = 0; i < tabTitles.length; i++) {
             final int tab = tabPages[i];
-            TextView t = new TextView(this);
-            t.setText(tabTitles[i]);
-            t.setTextSize(10);
-            t.setTextColor(TEXT_DIM);
-            t.setGravity(Gravity.CENTER);
-            t.setSingleLine(false);
-            t.setPadding(dp(2), dp(10), dp(2), dp(10));
-            t.setOnClickListener(v -> selectTab(tab));
-            bottomBar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            tabs.add(t);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setForeground(new RippleDrawable(
+                    ColorStateList.valueOf(0x0FFFFFFF), null, null));
+            item.setPadding(dp(2), dp(10), dp(2), dp(10));
+            item.setOnClickListener(v -> selectTab(tab));
+
+            TabItem ti = new TabItem();
+            ti.pill = new FrameLayout(this);
+            GradientDrawable pillBg = new GradientDrawable();
+            pillBg.setCornerRadius(dp(16));
+            pillBg.setColor(Color.TRANSPARENT);
+            ti.pill.setBackground(pillBg);
+            ti.icon = new ImageView(this);
+            ti.icon.setImageResource(tabIcons[i]);
+            ti.icon.setColorFilter(TEXT_DIM);
+            ti.pill.addView(ti.icon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(dp(56), dp(32));
+            item.addView(ti.pill, pillParams);
+
+            ti.label = new TextView(this);
+            ti.label.setText(tabTitles[i]);
+            ti.label.setTextSize(12);
+            ti.label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            ti.label.setTextColor(TEXT_DIM);
+            ti.label.setGravity(Gravity.CENTER);
+            ti.label.setSingleLine(true);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = dp(4);
+            item.addView(ti.label, llp);
+
+            bottomBar.addView(item, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            tabs.add(ti);
         }
         root.addView(bottomBar);
 
@@ -259,59 +309,63 @@ public class MainActivity extends Activity {
         home.setOrientation(LinearLayout.VERTICAL);
         pages.add(home);
 
-        Section modeSec = addSection(home, "🎶", "Режим звука");
+        Section modeSec = addSection(home, R.drawable.ic_surround_sound, "Режим звука");
         modeHint = hint(MODE_DESCRIPTIONS[0]);
         modeSec.content.addView(modeHint);
-        LinearLayout modeRow = new LinearLayout(this);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < MODES.length; i++) {
-            Button b = pillButton(MODES[i], false);
-            b.setTextSize(10);
-            b.setPadding(dp(6), dp(8), dp(6), dp(8));
-            final int code = MODE_CODES[i];
-            final int modeIdx = i;
-            b.setOnClickListener(v -> setMode(code, modeIdx));
-            LinearLayout.LayoutParams mb = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i > 0) mb.leftMargin = dp(6);
-            modeRow.addView(b, mb);
-            modeButtons.add(b);
+        // чипы режимов — две строки (3 + 2), как M3 filter chips
+        int[][] modeRows = { { 0, 1, 2 }, { 3, 4 } };
+        for (int r = 0; r < modeRows.length; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int k = 0; k < modeRows[r].length; k++) {
+                final int idx = modeRows[r][k];
+                Button b = pillButton(MODES[idx], false);
+                b.setTextSize(13);
+                b.setPadding(dp(14), dp(8), dp(14), dp(8));
+                final int code = MODE_CODES[idx];
+                b.setOnClickListener(v -> setMode(code, idx));
+                LinearLayout.LayoutParams mb = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (k > 0) mb.leftMargin = dp(8);
+                row.addView(b, mb);
+                modeButtons.add(b);
+            }
+            modeSec.content.addView(row, rowParams(r == 0 ? dp(12) : dp(8)));
         }
-        modeSec.content.addView(modeRow, rowParams(dp(12)));
 
-        Section wooferSec = addSection(home, "💥", "Сабвуфер");
+        Section wooferSec = addSection(home, R.drawable.ic_speaker, "Сабвуфер");
         wooferSec.content.addView(hint("Громкость НЧ-канала. −12 — выключен, 0 — стандарт, +6 — максимум."));
         wooferBar = styledBar(-12, 6, 0, (v, commit) -> {
             wooferValue.setText(wooferLabel(v));
             if (commit && client != null && client.isConnected()) client.setWoofer(v);
         });
-        wooferValue = chip("0 дБ", 12);
-        wooferSec.content.addView(verticalBarRow("Уровень", wooferBar, wooferValue), rowParams(dp(6)));
+        wooferValue = chip("0 дБ", 13);
+        wooferSec.content.addView(verticalBarRow("Уровень", wooferBar, wooferValue), rowParams(dp(8)));
 
-        Section syncSec = addSection(home, "⏱", "Синхронизация");
+        Section syncSec = addSection(home, R.drawable.ic_timer, "Синхронизация");
         syncSec.content.addView(hint("Задержка звука относительно видео. Если картинка опережает звук (рассинхрон) — увеличьте. 0–300 мс, шаг 25."));
         syncBar = styledBar(0, 12, 0, (v, commit) -> {
             syncValue.setText((v * 25) + " мс");
             if (commit) sendSync(v);
         });
-        syncValue = chip("0 мс", 12);
-        syncSec.content.addView(verticalBarRow("Задержка", syncBar, syncValue), rowParams(dp(6)));
+        syncValue = chip("0 мс", 13);
+        syncSec.content.addView(verticalBarRow("Задержка", syncBar, syncValue), rowParams(dp(8)));
 
         // ================= СТРАНИЦА: ЭКВАЛАЙЗЕР =================
         LinearLayout eqPage = new LinearLayout(this);
         eqPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(eqPage);
-        Section eqSec = addSection(eqPage, "🎚", "Эквалайзер");
+        Section eqSec = addSection(eqPage, R.drawable.ic_equalizer, "Эквалайзер");
         eqSec.content.addView(hint(EQ_BANDS_HINT));
         for (int i = 0; i < 7; i++) {
             final int idx = i;
-            eqValues[i] = chip("0", 12);
-            eqPage.addView(verticalBarRow(EQ_FREQS[i], eqBars[i] = styledBar(-6, 6, 0, (v, commit) -> {
+            eqValues[i] = chip("0", 13);
+            eqSec.content.addView(verticalBarRow(EQ_FREQS[i], eqBars[i] = styledBar(-6, 6, 0, (v, commit) -> {
                 eqValues[idx].setText(fmtLevel(v));
                 if (commit) sendEq();
-            }), eqValues[i]), rowParams(dp(10)));
+            }), eqValues[i]), rowParams(i == 0 ? dp(8) : dp(14)));
         }
-        Button eqReset = pillButton("↺  Сбросить в 0", false);
+        Button eqReset = pillButton("Сбросить в 0", false);
         eqReset.setOnClickListener(v -> {
             for (int i = 0; i < 7; i++) {
                 eqBars[i].setProgress(6);
@@ -322,55 +376,55 @@ public class MainActivity extends Activity {
         LinearLayout eqBtnRow = new LinearLayout(this);
         eqBtnRow.setGravity(Gravity.END);
         eqBtnRow.addView(eqReset);
-        eqPage.addView(eqBtnRow, rowParams(dp(12)));
+        eqSec.content.addView(eqBtnRow, rowParams(dp(14)));
 
         // ================= СТРАНИЦА: ТОН/КАНАЛЫ =================
         LinearLayout tonePage = new LinearLayout(this);
         tonePage.setOrientation(LinearLayout.VERTICAL);
         pages.add(tonePage);
 
-        Section toneSec = addSection(tonePage, "🎼", "Тон");
+        Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон");
         toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ."));
         trebleBar = styledBar(-6, 6, 0, (v, commit) -> {
             trebleValue.setText(fmtLevel(v));
             if (commit) sendTone(true, v);
         });
-        trebleValue = chip("0", 12);
-        toneSec.content.addView(verticalBarRow("ВЧ (TREBLE)", trebleBar, trebleValue), rowParams(dp(6)));
+        trebleValue = chip("0", 13);
+        toneSec.content.addView(verticalBarRow("ВЧ (TREBLE)", trebleBar, trebleValue), rowParams(dp(8)));
         bassBar = styledBar(-6, 6, 0, (v, commit) -> {
             bassValue.setText(fmtLevel(v));
             if (commit) sendTone(false, v);
         });
-        bassValue = chip("0", 12);
-        toneSec.content.addView(verticalBarRow("НЧ (BASS)", bassBar, bassValue), rowParams(0));
+        bassValue = chip("0", 13);
+        toneSec.content.addView(verticalBarRow("НЧ (BASS)", bassBar, bassValue), rowParams(dp(14)));
 
-        Section chSec = addSection(tonePage, "📊", "Уровень каналов");
+        Section chSec = addSection(tonePage, R.drawable.ic_speaker_group, "Уровень каналов");
         chSec.content.addView(hint("Громкость отдельных динамиков. Центр — голоса и диалоги; атмосфера (верх) — верхний фронт для Atmos-эффектов; тыл — surround-каналы. −6…+6 дБ."));
         centerBar = styledBar(-6, 6, 0, (v, commit) -> {
             centerValue.setText(fmtLevel(v));
             if (commit) sendChLevel(0, v);
         });
-        centerValue = chip("0", 12);
-        chSec.content.addView(verticalBarRow("Центр", centerBar, centerValue), rowParams(dp(6)));
+        centerValue = chip("0", 13);
+        chSec.content.addView(verticalBarRow("Центр", centerBar, centerValue), rowParams(dp(8)));
         frontTopBar = styledBar(-6, 6, 0, (v, commit) -> {
             frontTopValue.setText(fmtLevel(v));
             if (commit) sendChLevel(1, v);
         });
-        frontTopValue = chip("0", 12);
-        chSec.content.addView(verticalBarRow("Атмосфера (верх)", frontTopBar, frontTopValue), rowParams(dp(6)));
+        frontTopValue = chip("0", 13);
+        chSec.content.addView(verticalBarRow("Атмосфера (верх)", frontTopBar, frontTopValue), rowParams(dp(14)));
         rearBar = styledBar(-6, 6, 0, (v, commit) -> {
             rearValue.setText(fmtLevel(v));
             if (commit) sendChLevel(2, v);
         });
-        rearValue = chip("0", 12);
-        chSec.content.addView(verticalBarRow("Тыл (если есть)", rearBar, rearValue), rowParams(0));
+        rearValue = chip("0", 13);
+        chSec.content.addView(verticalBarRow("Тыл (если есть)", rearBar, rearValue), rowParams(dp(14)));
 
         // ================= СТРАНИЦА: НАСТРОЙКИ =================
         LinearLayout settingsPage = new LinearLayout(this);
         settingsPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(settingsPage);
-        Section togglesSec = addSection(settingsPage, "🎛", "Настройки звука");
-        togglesSec.content.addView(hint("Голосовое усиление — чётче речь; ночной режим — тише, без хрипов; группировка — единый звук всех динамиков; приватный тыл — тыл тише основного; виртуальный объём — эффект окружения."));
+        Section togglesSec = addSection(settingsPage, R.drawable.ic_settings, "Настройки звука");
+        togglesSec.content.addView(hint("Голосовое усиление — чётче речь; ночной режим — тише, без хрипов; группировка — единый звук всех динамиков; приватный тыл — тыл тише основного; виртуальный объём — эффект окружения; DRC — сглаживает громкость (тише у тихого, громче у громкого)."));
         voiceSwitch = toggleRow(togglesSec.content, "Голосовое усиление", ITEM_VOICE);
         nightSwitch = toggleRow(togglesSec.content, "Ночной режим", ITEM_NIGHT);
         groupingSwitch = toggleRow(togglesSec.content, "Группировка звука", ITEM_GROUPING);
@@ -378,19 +432,19 @@ public class MainActivity extends Activity {
         virtualSwitch = toggleRow(togglesSec.content, "Виртуальный объём", ITEM_VIRTUAL);
 
         View sep = new View(this);
-        sep.setBackgroundColor(CARD_STROKE);
+        sep.setBackgroundColor(OUTLINE);
         LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        sp2.topMargin = dp(12); sp2.bottomMargin = dp(4);
+        sp2.topMargin = dp(14); sp2.bottomMargin = dp(4);
         togglesSec.content.addView(sep, sp2);
 
         LinearLayout drcRow = new LinearLayout(this);
         drcRow.setOrientation(LinearLayout.HORIZONTAL);
         drcRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView drcLabel = new TextView(this);
-        drcLabel.setText("DRC  💡");
+        drcLabel.setText("DRC");
         drcLabel.setTextSize(14);
-        drcLabel.setTextColor(TEXT_MAIN);
+        drcLabel.setTextColor(TEXT);
         drcRow.addView(drcLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         drcSwitch = new Switch(this);
         styleSwitch(drcSwitch);
@@ -410,10 +464,11 @@ public class MainActivity extends Activity {
         LinearLayout logPage = new LinearLayout(this);
         logPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(logPage);
-        Section logSec = addSection(logPage, "📝", "Журнал");
+        Section logSec = addSection(logPage, R.drawable.ic_notes, "Журнал");
         logText = new TextView(this);
         logText.setTextSize(12);
         logText.setTextColor(TEXT_DIM);
+        logText.setLineSpacing(dp(3), 1f);
         logText.setTextIsSelectable(true);
         logSec.content.addView(logText);
 
@@ -432,8 +487,12 @@ public class MainActivity extends Activity {
             pages.get(i).setVisibility(i == tab ? View.VISIBLE : View.GONE);
         }
         for (int i = 0; i < tabs.size(); i++) {
+            TabItem t = tabs.get(i);
             boolean active = i == tab;
-            ((TextView) tabs.get(i)).setTextColor(active ? ACCENT : TEXT_DIM);
+            ((GradientDrawable) t.pill.getBackground()).setColor(
+                    active ? PRIMARY_CONTAINER : Color.TRANSPARENT);
+            t.icon.setColorFilter(active ? ON_PRIMARY_CONTAINER : TEXT_DIM);
+            t.label.setTextColor(active ? TEXT : TEXT_DIM);
         }
     }
 
@@ -443,54 +502,53 @@ public class MainActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(24));
-        bg.setColor(CARD_BG);
-        bg.setStroke(dp(1), CARD_STROKE);
+        bg.setCornerRadius(dp(16));
+        bg.setColor(SURFACE_CARD);
+        bg.setStroke(dp(1), OUTLINE);
         c.setBackground(bg);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         p.topMargin = dp(12);
-        p.leftMargin = dp(2); p.rightMargin = dp(2);
         c.setLayoutParams(p);
-        c.setPadding(dp(18), dp(16), dp(18), dp(16));
+        c.setPadding(dp(16), dp(16), dp(16), dp(16));
         return c;
     }
 
-    private TextView sectionTitle(String emoji, String text) {
+    private TextView sectionTitle(String text) {
         TextView t = new TextView(this);
-        t.setText(emoji + "  " + text);
+        t.setText(text);
         t.setTextSize(16);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        t.setTextColor(TEXT_MAIN);
-        t.setLetterSpacing(0.02f);
+        t.setTextColor(TEXT);
+        t.setLetterSpacing(0.01f);
         return t;
     }
 
     private TextView hint(String text) {
         TextView t = new TextView(this);
         t.setText(text);
-        t.setTextSize(12);
+        t.setTextSize(13);
         t.setTextColor(TEXT_DIM);
-        t.setPadding(dp(2), dp(3), 0, 0);
+        t.setLineSpacing(dp(2), 1f);
         return t;
     }
 
-    /** Стилизованный ползунок: скруглённый трек с бирюзовым градиентом, круглый бегунок. */
+    /** M3 Slider: трек 4 дп (неактивный — surfaceContainerHighest), активный и бегунок — primary. */
     private SeekBar styledBar(int min, int max, int initial, OnValueChange l) {
         SeekBar b = new SeekBar(this);
         b.setMax(max - min);
         b.setProgress(initial - min);
 
         GradientDrawable trackBg = new GradientDrawable();
-        trackBg.setColor(TRACK);
-        trackBg.setCornerRadius(dp(5));
-        InsetDrawable bgInset = new InsetDrawable(trackBg, dp(2), dp(7), dp(2), dp(7));
+        trackBg.setColor(SURFACE_HIGHEST);
+        trackBg.setCornerRadius(dp(2));
+        InsetDrawable bgInset = new InsetDrawable(trackBg, dp(2), dp(8), dp(2), dp(8));
 
-        GradientDrawable progressGrad = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[] { ACCENT_DIM, ACCENT });
-        progressGrad.setCornerRadius(dp(5));
+        GradientDrawable progressGrad = new GradientDrawable();
+        progressGrad.setColor(PRIMARY);
+        progressGrad.setCornerRadius(dp(2));
         ClipDrawable clip = new ClipDrawable(progressGrad, Gravity.LEFT, ClipDrawable.HORIZONTAL);
-        InsetDrawable progInset = new InsetDrawable(clip, dp(2), dp(7), dp(2), dp(7));
+        InsetDrawable progInset = new InsetDrawable(clip, dp(2), dp(8), dp(2), dp(8));
 
         LayerDrawable layers = new LayerDrawable(new Drawable[] { bgInset, progInset });
         layers.setId(0, android.R.id.background);
@@ -499,14 +557,13 @@ public class MainActivity extends Activity {
 
         GradientDrawable thumb = new GradientDrawable();
         thumb.setShape(GradientDrawable.OVAL);
-        thumb.setColor(0xFFFFFFFF);
-        thumb.setStroke(dp(2), ACCENT);
+        thumb.setColor(PRIMARY);
         thumb.setSize(dp(20), dp(20));
         b.setThumb(thumb);
         b.setThumbOffset(0);
         b.setSplitTrack(false);
         b.setBackground(null);
-        b.setPadding(dp(10), dp(8), dp(10), dp(8));
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
 
         b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
@@ -520,29 +577,58 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** M3 Switch: выкл — тёмный трек + серый бегунок 16 дп; вкл — primary-трек + тёмный бегунок 24 дп. */
     private void styleSwitch(Switch s) {
-        int[][] states = new int[][] { { android.R.attr.state_checked }, {} };
-        s.setThumbTintList(new ColorStateList(states, new int[] { 0xFFFFFFFF, THUMB_OFF }));
-        s.setTrackTintList(new ColorStateList(states, new int[] { ACCENT_DIM, TRACK_OFF }));
+        GradientDrawable trackOff = new GradientDrawable();
+        trackOff.setCornerRadius(dp(16));
+        trackOff.setColor(SURFACE_HIGH);
+        trackOff.setStroke(dp(1), OUTLINE);
+        trackOff.setSize(dp(52), dp(32));
+
+        GradientDrawable trackOn = new GradientDrawable();
+        trackOn.setCornerRadius(dp(16));
+        trackOn.setColor(PRIMARY);
+        trackOn.setSize(dp(52), dp(32));
+
+        StateListDrawable track = new StateListDrawable();
+        track.addState(new int[] { android.R.attr.state_checked }, trackOn);
+        track.addState(new int[] {}, trackOff);
+        s.setTrackDrawable(track);
+
+        GradientDrawable thumbOff = new GradientDrawable();
+        thumbOff.setShape(GradientDrawable.OVAL);
+        thumbOff.setColor(SWITCH_THUMB_OFF);
+        thumbOff.setSize(dp(16), dp(16));
+
+        GradientDrawable thumbOn = new GradientDrawable();
+        thumbOn.setShape(GradientDrawable.OVAL);
+        thumbOn.setColor(ON_PRIMARY);
+        thumbOn.setSize(dp(24), dp(24));
+
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(new int[] { android.R.attr.state_checked }, thumbOn);
+        thumb.addState(new int[] {}, thumbOff);
+        s.setThumbDrawable(thumb);
     }
 
-    private Button pillButton(String text, boolean accent) {
+    /** M3 Button: filled (primary) или tonal (primaryContainer), скругление — пилюля. */
+    private Button pillButton(String text, boolean filled) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextSize(13);
+        b.setTextSize(14);
         b.setAllCaps(false);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         GradientDrawable g = new GradientDrawable();
         g.setCornerRadius(dp(24));
-        if (accent) {
-            g.setColor(ACCENT);
-            b.setTextColor(0xFF06251F);
+        if (filled) {
+            g.setColor(PRIMARY);
+            b.setTextColor(ON_PRIMARY);
         } else {
-            g.setColor(CHIP_BG);
-            b.setTextColor(TEXT_MAIN);
+            g.setColor(PRIMARY_CONTAINER);
+            b.setTextColor(ON_PRIMARY_CONTAINER);
         }
-        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null));
-        b.setPadding(dp(18), dp(6), dp(18), dp(6));
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), g, null));
+        b.setPadding(dp(20), dp(10), dp(20), dp(10));
         b.setStateListAnimator(null);
         b.setMinimumHeight(0);
         b.setMinWidth(0);
@@ -554,13 +640,20 @@ public class MainActivity extends Activity {
         t.setTextSize(textSize);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(10));
-        g.setColor(CHIP_BG);
+        g.setCornerRadius(dp(8));
+        g.setColor(SURFACE_HIGH);
         t.setBackground(g);
-        t.setTextColor(TEXT_MAIN);
+        t.setTextColor(TEXT);
         t.setText(text);
-        t.setPadding(dp(8), dp(3), dp(8), dp(3));
+        t.setGravity(Gravity.CENTER);
+        t.setMinWidth(dp(40));
+        t.setPadding(dp(10), dp(4), dp(10), dp(4));
         return t;
+    }
+
+    private void setChipStyle(TextView t, int bg, int fg) {
+        ((GradientDrawable) t.getBackground()).setColor(bg);
+        t.setTextColor(fg);
     }
 
     private TextView dot(int color) {
@@ -585,7 +678,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextSize(14);
-        t.setTextColor(TEXT_MAIN);
+        t.setTextColor(TEXT);
         top.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         top.addView(value, chipRowParams());
         wrap.addView(top);
@@ -597,10 +690,11 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextSize(14);
-        t.setTextColor(TEXT_MAIN);
+        t.setTextColor(TEXT);
         row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Switch s = new Switch(this);
         styleSwitch(s);
@@ -615,7 +709,7 @@ public class MainActivity extends Activity {
         row.addView(s);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(12);
+        p.topMargin = dp(4);
         parent.addView(row, p);
         return s;
     }
@@ -648,16 +742,30 @@ public class MainActivity extends Activity {
         log("Режим: " + MODES[modeIdx]);
     }
 
+    /** M3 filter chips: выбранный — primaryContainer + галочка; обычный — контур. */
     private void highlightModes() {
         for (int i = 0; i < modeButtons.size(); i++) {
             Button b = modeButtons.get(i);
             boolean active = MODE_CODES[i] == activeMode;
             GradientDrawable g = new GradientDrawable();
-            g.setCornerRadius(dp(24));
-            g.setColor(active ? ACCENT : CHIP_BG);
-            if (active) g.setStroke(dp(1), ACCENT);
-            b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null));
-            b.setTextColor(active ? 0xFF06251F : TEXT_MAIN);
+            g.setCornerRadius(dp(10));
+            if (active) {
+                g.setColor(PRIMARY_CONTAINER);
+                b.setTextColor(ON_PRIMARY_CONTAINER);
+            } else {
+                g.setColor(Color.TRANSPARENT);
+                g.setStroke(dp(1), OUTLINE);
+                b.setTextColor(TEXT_DIM);
+            }
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), g, null));
+            if (active) {
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_check, 0, 0, 0);
+                b.setCompoundDrawablePadding(dp(6));
+                Drawable d = b.getCompoundDrawablesRelative()[0];
+                if (d != null) d.setTint(ON_PRIMARY_CONTAINER);
+            } else {
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, 0, 0);
+            }
         }
     }
 
@@ -872,9 +980,9 @@ public class MainActivity extends Activity {
 
     private void connectTo(BluetoothDevice device) {
         if (client != null) client.disconnect();
-        statusDot.getBackground().setTint(ACCENT);
+        statusDot.getBackground().setTint(PRIMARY);
+        setChipStyle(statusText, SURFACE_HIGH, PRIMARY);
         statusText.setText("Подключение…");
-        statusText.setTextColor(TEXT_MAIN);
         statusDetail.setText("Подключаюсь к " + device.getName() + "…");
         client = new SoundbarClient(device, new SoundbarClient.Callback() {
             @Override public void onStatus(String s) {
@@ -883,17 +991,17 @@ public class MainActivity extends Activity {
                     boolean fail = s.startsWith("Ошибка");
                     statusDetail.setText(s);
                     if (ok) {
-                        statusDot.getBackground().setTint(ACCENT);
+                        statusDot.getBackground().setTint(PRIMARY);
+                        setChipStyle(statusText, PRIMARY_CONTAINER, ON_PRIMARY_CONTAINER);
                         statusText.setText("Подключено");
-                        statusText.setTextColor(0xFF2DD4BF);
                     } else if (fail) {
-                        statusDot.getBackground().setTint(0xFFF87171);
+                        statusDot.getBackground().setTint(ERROR);
+                        setChipStyle(statusText, ERROR_CONTAINER, ERROR);
                         statusText.setText("Ошибка");
-                        statusText.setTextColor(0xFFF87171);
                     } else {
-                        statusDot.getBackground().setTint(TEXT_DIM);
+                        statusDot.getBackground().setTint(TEXT_FAINT);
+                        setChipStyle(statusText, SURFACE_HIGH, TEXT_DIM);
                         statusText.setText(s);
-                        statusText.setTextColor(TEXT_DIM);
                     }
                     log(s);
                 });

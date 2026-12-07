@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material-тема: тёмная поверхность, бирюзовый акцент, светлые иконки статус-бара. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0F1615</item>
+        <item name="android:colorAccent">#FF4FE0CB</item>
+        <item name="android:colorControlActivated">#FF4FE0CB</item>
+        <item name="android:statusBarColor">#FF0F1615</item>
+        <item name="android:navigationBarColor">#FF0F1615</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

@@ -1,34 +1,49 @@
 # soundbar-control
 
-Клиент управления саундбаром **Samsung HW-Q600F** по Bluetooth Classic (SPP) на Windows.
-Управляет режимом звука, уровнем сабвуфера и уровнями каналов через виртуальный COM-порт
-(SPP-служба); при его отсутствии использует AF_BTH-сокет.
+Bluetooth Classic (SPP) control for the **Samsung HW-Q600F** soundbar — no remote needed.
 
-## Требования
+Two clients, one protocol:
 
-- Windows с Bluetooth Classic.
-- Python 3 и `pyserial` (`pip install -r requirements.txt`).
-- Саундбар в режиме Bluetooth (или включён по питанию в режиме ожидания) — иначе SPP-служба неактивна.
+- **Windows CLI** (`soundbar.py`) — Python + pyserial over the SPP virtual COM port (AF_BTH socket fallback).
+- **Android app** (`android/`) — native Java over RFCOMM SPP, no Gradle.
 
-## Использование
+**English** · [Русский](README.ru.md)
+
+## What works over SPP
+
+| Setting | Command | Notes |
+|---|---|---|
+| Sound mode | EE 04 | Standard, Surround Sound, Game Pro, Adaptive Sound, DTS Virtual:X |
+| Woofer level | EE 05 | −12 and −6…+6; raw value = level + 12 |
+| 7-band EQ | EE 06 | −6…+6 per band, packed as nibbles (nibble = level + 6) |
+| DRC | EE 0x13 | 0 = off, 1 = on; the soundbar echoes the frame back |
+
+Everything else — volume, tone (treble/bass), channel levels, toggles (Voice/Night/Grouping/Private Rear/Virtual), SYNC — is **remote-only** on the HW-Q600F: there is no SPP set command for them. The volume state frame EE 02 stays constant `6E 07 03 00 00` no matter what. The Android app covers tone/channel/toggle changes with sound profiles that emulate remote key presses.
+
+Master volume is controlled by the device: the Windows volume slider (AVRCP absolute volume) for the CLI, system volume for the app.
+
+## Windows CLI
+
+Requires Windows with Bluetooth Classic, Python 3 and pyserial.
 
 ```sh
-python soundbar.py <адрес> <команда>
+pip install -r requirements.txt
+python soundbar.py <address> <command>
 ```
 
-Адрес — Bluetooth-адрес саундбара в формате `XX:XX:XX:XX:XX:XX` (например `4A:D1:A5:10:52:68`).
+`<address>` is the soundbar's Bluetooth address in `XX:XX:XX:XX:XX:XX` format (e.g. `4A:D1:A5:10:52:68`). The soundbar must be in Bluetooth mode (or powered on in standby), otherwise the SPP service is inactive.
 
-| Команда | Назначение |
+| Command | Description |
 |---|---|
-| `read` | текущее состояние (режим, сабвуфер, эквалайзер) |
-| `modes` | список доступных режимов звука |
-| `mode <название>` | установить режим (Standard, Surround Sound, Game Pro, Adaptive Sound, DTS Virtual:X) |
-| `woofer-range` | доступные уровни сабвуфера |
-| `woofer <значение>` | установить уровень сабвуфера |
-| `eq <l0> <l1> <l2> <l3> <l4> <l5> <l6>` | установить 7 полос эквалайзера (−6…+6): 150 Гц, 300 Гц, 600 Гц, 1,2 кГц, 2,5 кГц, 5 кГц, 10 кГц |
-| `drc <0\|1>` | DRC: 0 — выкл, 1 — вкл (кадр EE 13) |
+| `read` | Current state (mode, woofer, equalizer) |
+| `modes` | List of available sound modes |
+| `mode <name>` | Set mode |
+| `woofer-range` | List available woofer levels |
+| `woofer <value>` | Set woofer level |
+| `eq <l0> <l1> <l2> <l3> <l4> <l5> <l6>` | Set 7-band EQ (−6…+6): 150 Hz, 300 Hz, 600 Hz, 1.2 kHz, 2.5 kHz, 5 kHz, 10 kHz |
+| `drc <0\|1>` | DRC: 0 — off, 1 — on |
 
-Пример:
+Examples:
 
 ```sh
 python soundbar.py 4A:D1:A5:10:52:68 mode "Game Pro"
@@ -37,43 +52,39 @@ python soundbar.py 4A:D1:A5:10:52:68 eq 0 0 0 0 0 0 0
 python soundbar.py 4A:D1:A5:10:52:68 drc 1
 ```
 
-## Громкость
+## Android app
 
-Общая громкость не передаётся по SPP — она управляется ползунком громкости Windows
-(AVRCP absolute volume). SPP-команды громкости среди 1–20 не обнаружено.
+- Auto-selects and auto-connects to the soundbar by name (name contains "soundbar" / "q-series" / "q600" — the MAC changes on re-pairing, the name does not).
+- Bottom navigation: **Home** (sound mode, woofer, DRC, sound profiles), **Equalizer** (7 bands, presets Ровный/Диалоги/Кино/Музыка, reset), **Journal** (frame log, EE command scan, DRC reset).
+- Sound profiles (Кино / Игры / Музыка / Ночной) apply mode + channel/tone levels + woofer + toggles in one tap via remote key emulation.
+- Every SPP frame is logged to `/sdcard/Android/data/com.vladikshkwok.soundbarcontrol/files/spp.log` with timestamps.
 
-## Протокол (кратко)
+Build (needs JDK 17+ and Android SDK with build-tools 36 and platform android-35; Gradle is not required):
 
-- Кадр: `FF <маркер ED|EE> <длина> <команда> <полезная нагрузка>`; размер кадра = длина + (4 если EE, иначе 3).
-- Идентификация: `ff ed 02 ee 00` → модель `HW-Q600F`.
-- Состояние: `ff ee 05 01 00 00 00 00 00`; ответ содержит кадры команд 2 (статус), 4 (режим),
-  5 (сабвуфер), 6 (эквалайзер), 0x14, 0x15 (маркер конца).
-- Режим — команда 4; сабвуфер — команда 5 (сырое значение = уровень + 12);
-  эквалайзер — команда 6 (7 полос −6…+6, запечкованы полу-байтами: nibble = уровень + 6,
-  чётная полоса — старший; 0 = центр); DRC — команда 0x13 (0 — выкл, 1 — вкл; саундбар
-  отвечает эхом кадра 0x13).
-- COM-порт SPP ищется по hwid службы `BTHENUM` (перевёрнутый MAC + `1101`); может меняться
-  после переподключения.
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+adb install -r android\soundbar-control.apk
+```
 
-## Тесты
+Output: `android/soundbar-control.apk`, debug-signed with a stable `android/debug.keystore` (gitignored), minSdk 23 / target 35.
+
+## Protocol (briefly)
+
+- Frame: `FF <marker ED|EE> <length> <command> <payload>`; frame size = length + (4 if EE, else 3).
+- Identify: `ff ed 02 ee 00` → model `HW-Q600F`.
+- State: request `ff ee 05 01 00 00 00 00 00`; the reply contains frames for commands 2 (status), 4 (mode), 5 (woofer), 6 (EQ), 0x13 (DRC), 0x14 and 0x15 (end marker).
+- Remote key emulation: F3 key frames (pages 0x34 CH LEVEL / 0x35 TONE / 0x36 SYNC / 0x37 woofer / 0x3c EQ, value up/down 0x1b/0x1c, next/prev band 0x0c/0x42, commit 0x40) and F5 frames (menu items, e.g. 0x19 settings menu).
+- On Windows the SPP COM port is found by BTHENUM hwid (reversed MAC + `1101`); it can change after reconnects.
+- Protocol decoded from firmware (`research/samsung-hw-q600f` in the parent workspace) and confirmed live over SPP.
+
+## Tests
 
 ```sh
 python -m unittest test_soundbar
 ```
 
-Юнит-тесты не требуют Bluetooth.
+Unit tests need no Bluetooth. Hardware smoke test (soundbar on, BT mode):
 
-## Android-приложение
-
-В `android/` — нативное приложение (Java, RFCOMM SPP) с тем же протоколом:
-список сохранённых устройств, подключение, режим звука, уровень сабвуфера
-и уровни каналов. Громкость — ползунок Windows/AVRCP, как и в CLI.
-
-Сборка (нужны JDK и Android SDK с build-tools/platform; Gradle не требуется):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+```sh
+python soundbar.py 4A:D1:A5:10:52:68 read
 ```
-
-Результат — `android/soundbar-control.apk` (подписан debug-ключом).
-Установка: `adb install -r android\soundbar-control.apk`.

@@ -16,6 +16,8 @@ IDENTITY = bytes.fromhex("ff ed 02 ee 00")
 STATE = bytes.fromhex("ff ee 05 01 00 00 00 00 00")
 MODES = {0: "Standard", 6: "Surround Sound", 8: "Game Pro", 9: "Adaptive Sound", 10: "DTS Virtual:X"}
 WOOFER_LEVELS = (-12, *range(-6, 7))
+EQ_BANDS = ("150 Hz", "300 Hz", "600 Hz", "1.2 kHz", "2.5 kHz", "5 kHz", "10 kHz")
+EQ_LEVELS = range(-6, 7)
 ADDRESS = re.compile(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", re.IGNORECASE)
 BAUD_RATE = 115200
 RECV_TIMEOUT = 0.6
@@ -26,6 +28,27 @@ def reversed_mac(address):
     mac = address.replace(":", "")
     pairs = [mac[index:index + 2] for index in range(0, len(mac), 2)]
     return "".join(reversed(pairs)).upper()
+
+
+def eq_payload(levels):
+    """7 уровней −6…+6 -> пять байт EE 06 (nibble = level+6, чётная полоса — старший)."""
+    payload = bytearray(5)
+    for index, level in enumerate(levels):
+        nibble = level + 6
+        if index % 2 == 0:
+            payload[index // 2] |= nibble << 4
+        else:
+            payload[index // 2] |= nibble
+    return bytes(payload)
+
+
+def eq_levels(payload):
+    """Пять байт EE 06 -> 7 уровней −6…+6."""
+    levels = []
+    for index in range(7):
+        nibble = (payload[index // 2] >> 4) & 0xF if index % 2 == 0 else payload[index // 2] & 0xF
+        levels.append(nibble - 6)
+    return tuple(levels)
 
 
 def find_com_port(address):
@@ -154,8 +177,10 @@ class Channel:
                 raw = payload[0]
                 values["woofer"] = raw - 12 if 6 <= raw <= 18 else -12 if raw == 0 else None
             if command == 6:
-                # Пять байт уровней каналов; у HW-Q600F последний (тыл) = 0.
-                values["levels"] = tuple(payload[:5])
+                # Семь полос эквалайзера (EE 06): nibble = уровень+6, чётная полоса — старший.
+                values["eq"] = eq_levels(payload)
+            if command == 0x13:
+                values["drc"] = payload[0] & 1
             if command == 0x15 and {"mode", "woofer"} <= values.keys():
                 return values
         raise TimeoutError("Саундбар не подтвердил текущее состояние")
@@ -215,13 +240,16 @@ class Soundbar:
             command = 5
             payload = (0 if value == -12 else value + 12, 0, 0, 0, 0)
         elif (
-            setting == "levels"
+            setting == "eq"
             and type(value) is tuple
-            and len(value) == 5
-            and all(type(byte) is int and 0 <= byte <= 255 for byte in value)
+            and len(value) == 7
+            and all(type(level) is int and level in EQ_LEVELS for level in value)
         ):
             command = 6
-            payload = value
+            payload = eq_payload(value)
+        elif setting == "drc" and type(value) is bool:
+            command = 0x13
+            payload = (1 if value else 0, 0, 0, 0, 0)
         else:
             raise ValueError("Недопустимая настройка или значение")
 
@@ -237,10 +265,6 @@ class Soundbar:
                 state = channel.state()
                 if state.get(setting) == value:
                     return state
-            if setting == "levels":
-                # Саундбар сам уравнивает байты уровней (например, 4-й — по
-                # шагу 0x10), поэтому возвращаем то, что он принял.
-                return state
         raise TimeoutError("Саундбар не подтвердил новое значение. Проверь текущее состояние")
 
     @staticmethod
@@ -266,15 +290,17 @@ def main():
     woofer_parser = sub.add_parser("woofer", help="установить уровень сабвуфера")
     woofer_parser.add_argument("value", type=int, help=f"от {WOOFER_LEVELS[0]} до {WOOFER_LEVELS[-1]}")
 
-    levels_parser = sub.add_parser("levels", help="установить 5 байт уровней каналов (шестнадцатерично)")
-    levels_parser.add_argument(
+    eq_parser = sub.add_parser("eq", help="установить 7 полос эквалайзера (−6…+6)")
+    eq_parser.add_argument(
         "values",
-        type=lambda token: int(token, 16),
-        nargs=5,
-        metavar="B0 B1 B2 B3 B4",
-        help="пять байт уровней динамиков в шестнадцатеричной форме (00-ff); "
-        "последний байт = тыл, у HW-Q600F обычно 00",
+        type=int,
+        nargs=7,
+        metavar="L0 L1 L2 L3 L4 L5 L6",
+        help="уровни полос 150 Гц, 300 Гц, 600 Гц, 1,2 кГц, 2,5 кГц, 5 кГц, 10 кГц от −6 до +6",
     )
+
+    drc_parser = sub.add_parser("drc", help="включить/выключить DRC (кадр EE 13)")
+    drc_parser.add_argument("value", type=int, choices=(0, 1), help="0 — выкл, 1 — вкл")
 
     args = parser.parse_args()
     soundbar = Soundbar(args.address)
@@ -285,8 +311,8 @@ def main():
             print(f"Режим: {state.get('mode') or 'неизвестно'}")
             woofer = state.get("woofer")
             print(f"Сабвуфер: {woofer if woofer is not None else 'неизвестно'}")
-            levels = state.get("levels")
-            print("Уровни каналов: " + (" ".join(f"{byte:02x}" for byte in levels) if levels else "неизвестно"))
+            eq = state.get("eq")
+            print("Эквалайзер: " + (" ".join(str(level) for level in eq) if eq else "неизвестно"))
         elif args.command == "modes":
             for name in MODES.values():
                 print(name)
@@ -298,9 +324,12 @@ def main():
         elif args.command == "woofer":
             state = soundbar.update("woofer", args.value)
             print(f"Сабвуфер: {state.get('woofer')}")
-        elif args.command == "levels":
-            state = soundbar.update("levels", tuple(args.values))
-            print("Уровни каналов: " + " ".join(f"{byte:02x}" for byte in state["levels"]))
+        elif args.command == "eq":
+            state = soundbar.update("eq", tuple(args.values))
+            print("Эквалайзер: " + " ".join(str(level) for level in state["eq"]))
+        elif args.command == "drc":
+            state = soundbar.update("drc", bool(args.value))
+            print("DRC: " + ("вкл" if state.get("drc") else "выкл"))
     except (OSError, ValueError, TimeoutError) as error:
         parser.exit(1, f"{error}\n")
 

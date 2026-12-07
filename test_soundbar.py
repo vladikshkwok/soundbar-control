@@ -65,17 +65,17 @@ class TestUpdateValidation(unittest.TestCase):
         value = 99
         self.assertNotIn(value, soundbar.WOOFER_LEVELS)
 
-    def test_levels_validation(self):
-        valid = (0x66, 0x66, 0x66, 0x60, 0x00)
+    def test_eq_validation(self):
+        valid = (0, 0, 0, 0, 0, 0, 0)
         self.assertTrue(
             type(valid) is tuple
-            and len(valid) == 5
-            and all(type(byte) is int and 0 <= byte <= 255 for byte in valid)
+            and len(valid) == 7
+            and all(type(level) is int and level in soundbar.EQ_LEVELS for level in valid)
         )
         # Wrong length is rejected.
-        self.assertFalse(len((0x66, 0x66, 0x66, 0x60)) == 5)
-        # Out-of-range byte is rejected.
-        self.assertFalse(all(0 <= byte <= 255 for byte in (0x66, 0x66, 0x66, 0x60, 0x100)))
+        self.assertFalse(len((0, 0, 0, 0, 0, 0)) == 7)
+        # Out-of-range level is rejected.
+        self.assertFalse(all(level in soundbar.EQ_LEVELS for level in (0, 0, 0, 0, 0, 0, 7)))
 
 
 class TestChannelStateParsing(unittest.TestCase):
@@ -95,10 +95,20 @@ class TestChannelStateParsing(unittest.TestCase):
             result = raw - 12 if 6 <= raw <= 18 else -12 if raw == 0 else None
             self.assertEqual(result, expected)
 
-    def test_levels_parsing(self):
-        # cmd 6 carries five channel-level bytes; rear byte is 0 on HW-Q600F
+    def test_eq_parsing(self):
+        # cmd 6: 7 полос эквалайзера, nibble = уровень+6; 66 66 66 60 00 = все нули
         payload = bytes([0x66, 0x66, 0x66, 0x60, 0x00])
-        self.assertEqual(tuple(payload[:5]), (0x66, 0x66, 0x66, 0x60, 0x00))
+        self.assertEqual(soundbar.eq_levels(payload), (0, 0, 0, 0, 0, 0, 0))
+        self.assertEqual(soundbar.eq_payload((0,) * 7), payload)
+
+    def test_eq_packing_roundtrip(self):
+        levels = (-6, -3, 0, 2, 5, 6, -1)
+        self.assertEqual(soundbar.eq_levels(soundbar.eq_payload(levels)), levels)
+
+    def test_drc_parsing(self):
+        # cmd 0x13: 0 = выкл, 1 = вкл
+        self.assertEqual(bytes([0x00])[0] & 1, 0)
+        self.assertEqual(bytes([0x01])[0] & 1, 1)
 
 
 class TestReversedMac(unittest.TestCase):

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- фон -->
+    <path
+        android:fillColor="#10182B"
+        android:pathData="M10,0 h88 a10,10 0 0 1 10,10 v88 a10,10 0 0 1 -10,10 h-88 a10,10 0 0 1 -10,-10 v-88 a10,10 0 0 1 10,-10 z" />
+
+    <!-- звуковые волны -->
+    <path
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M47,39 a9,9 0 0 1 14,0" />
+    <path
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M41,33 a16,16 0 0 1 26,0" />
+    <path
+        android:strokeColor="#2DD4BF"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M35,27 a23,23 0 0 1 38,0" />
+
+    <!-- корпус саундбара -->
+    <path
+        android:fillColor="#E8EEF9"
+        android:pathData="M24,47 h60 a6,6 0 0 1 6,6 v10 a6,6 0 0 1 -6,6 h-60 a6,6 0 0 1 -6,-6 v-10 a6,6 0 0 1 6,-6 z" />
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M36,54 m-4.5,0 a4.5,4.5 0 1 1 9,0 a4.5,4.5 0 1 1 -9,0" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M62,54 m-3.5,0 a3.5,3.5 0 1 1 7,0 a3.5,3.5 0 1 1 -7,0" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M74,54 m-3.5,0 a3.5,3.5 0 1 1 7,0 a3.5,3.5 0 1 1 -7,0" />
+</vector>

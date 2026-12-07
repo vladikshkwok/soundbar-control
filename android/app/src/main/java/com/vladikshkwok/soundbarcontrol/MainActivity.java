@@ -104,7 +104,7 @@ public class MainActivity extends Activity {
     private SoundbarClient client;
     private Spinner deviceSpinner;
     private Button connectButton;
-    private TextView statusText, statusDetail, logText, modeHint;
+    private TextView statusText, statusDetail, logText;
     private TextView statusDot;
     private final List<Button> modeButtons = new ArrayList<>();
     private final List<View> pages = new ArrayList<>();
@@ -410,29 +410,22 @@ public class MainActivity extends Activity {
         pages.add(home);
 
         Section modeSec = addSection(home, R.drawable.ic_surround_sound, "Режим звука");
-        modeHint = hint(MODE_DESCRIPTIONS[0]);
-        modeSec.content.addView(modeHint);
-        // чипы режимов — две строки (3 + 2), как M3 filter chips
-        int[][] modeRows = { { 0, 1, 2 }, { 3, 4 } };
-        for (int r = 0; r < modeRows.length; r++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int k = 0; k < modeRows[r].length; k++) {
-                final int idx = modeRows[r][k];
-                Button b = pillButton(MODES[idx], false);
-                b.setTextSize(13);
-                b.setPadding(dp(14), dp(8), dp(14), dp(8));
-                final int code = MODE_CODES[idx];
-                b.setOnClickListener(v -> setMode(code, idx));
-                LinearLayout.LayoutParams mb = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                if (k > 0) mb.leftMargin = dp(8);
-                row.addView(b, mb);
-                modeButtons.add(b);
-            }
-            modeSec.content.addView(row, rowParams(r == 0 ? dp(12) : dp(8)));
+        // каждый режим — своя кнопка и своё описание под ней
+        for (int i = 0; i < MODES.length; i++) {
+            final int idx = i;
+            Button b = pillButton(MODES[i], false);
+            b.setTextSize(13);
+            b.setPadding(dp(14), dp(8), dp(14), dp(8));
+            final int code = MODE_CODES[idx];
+            b.setOnClickListener(v -> setMode(code, idx));
+            modeButtons.add(b);
+            modeSec.content.addView(b, rowParams(dp(10)));
+            modeSec.content.addView(hint(MODE_DESCRIPTIONS[i]), rowParams(dp(4)));
         }
-        // профили-наборы: режим + каналы + тон + сабвуфер + тумблеры одной цепочкой (две строки по два)
+
+        // профили — отдельная секция, не склеена с режимами
+        Section profSec = addSection(home, R.drawable.ic_tune, "Профили");
+        profSec.content.addView(hint("Стартовые наборы из руководства: отправят режим, каналы, тон, сабвуфер и тумблеры одной цепочкой. Дальше подстройте на слух."));
         int[][] profRows = { { 0, 1 }, { 2, 3 } };
         for (int r = 0; r < profRows.length; r++) {
             LinearLayout profRow = new LinearLayout(this);
@@ -448,9 +441,8 @@ public class MainActivity extends Activity {
                 if (k > 0) pb.leftMargin = dp(8);
                 profRow.addView(b, pb);
             }
-            modeSec.content.addView(profRow, rowParams(dp(12)));
+            profSec.content.addView(profRow, rowParams(r == 0 ? dp(10) : dp(8)));
         }
-        modeSec.content.addView(hint("Профили — стартовые наборы из руководства (отправят режим, каналы, тон, сабвуфер и тумблеры одной цепочкой). Дальше подстройте на слух."), rowParams(dp(8)));
 
         Section wooferSec = addSection(home, R.drawable.ic_speaker, "Сабвуфер");
         wooferSec.content.addView(hint("Громкость сабвуфера. −12 — минимум, 0 — стандарт, +6 — максимум; между −12 и −6 промежуточных уровней нет. На саундбаре центром качельки WOOFER сбрасывается в 0."));
@@ -882,7 +874,6 @@ public class MainActivity extends Activity {
         if (client != null && client.isConnected()) client.setMode(code);
         activeMode = code;
         highlightModes();
-        if (modeHint != null) modeHint.setText(MODE_DESCRIPTIONS[modeIdx]);
         log("Режим: " + MODES[modeIdx]);
     }
 
@@ -1074,7 +1065,6 @@ public class MainActivity extends Activity {
         // состояние и UI сразу — саундбар догонит кадрами
         activeMode = s[0];
         highlightModes();
-        if (modeHint != null) modeHint.setText(MODE_DESCRIPTIONS[modeIndexOf(s[0])]);
         centerLevel = s[1];
         frontTopLevel = s[2];
         rearLevel = s[3];

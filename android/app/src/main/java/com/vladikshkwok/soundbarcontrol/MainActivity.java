@@ -1,5 +1,6 @@
 package com.vladikshkwok.soundbarcontrol;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
@@ -26,7 +27,6 @@ import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -61,15 +61,16 @@ public class MainActivity extends Activity {
     private static final String[] MODES = { "STANDARD", "SURROUND", "GAME PRO", "ADAPTIVE", "DTS VIRTUAL:X" };
     private static final int[] MODE_CODES = { 0, 6, 8, 9, 10 };
     private static final String[] MODE_DESCRIPTIONS = {
-            "STANDARD — обычный режим: сбалансированный звук для фильмов и музыки.",
-            "SURROUND — объёмный звук: расширяет охват, эффект присутствия.",
-            "GAME PRO — игровой режим: минимальная задержка, чёткие эффекты взрывов и шагов.",
-            "ADAPTIVE — адаптивный: сам подбирает обработку под тип контента (фильм/музыка).",
-            "DTS VIRTUAL:X — виртуализация DTS: максимально широкий звук, эффект «как в кинотеатре»." };
+            "STANDARD — оригинальное звучание: дорожка воспроизводится как есть (2.0 → 2.1, 5.1 → 3.1, Atmos → 3.1.2). Ручной эквалайзер доступен только в этом режиме.",
+            "SURROUND SOUND — расширяет звуковую сцену и задействует больше каналов, даже если исходник записан в стерео. Фильмы, сериалы, музыка с эффектом объёма.",
+            "GAME PRO — обработка звука для погружения в игру: пространственные эффекты и чёткое позиционирование звуков.",
+            "ADAPTIVE SOUND — анализирует контент в реальном времени и автоматически адаптирует звуковое поле. Универсальный режим для фильмов, сериалов и ТВ.",
+            "DTS VIRTUAL:X — виртуальное объёмное звучание независимо от исходного формата (обработка, а не декодирование DTS:X)." };
     private static final String[] EQ_FREQS = { "150 Гц", "300 Гц", "600 Гц", "1,2 кГц", "2,5 кГц", "5 кГц", "10 кГц" };
     private static final String EQ_BANDS_HINT =
-            "Тембральный баланс. 150–300 Гц — бас/гудение, 600 Гц – 2,5 кГц — голоса, " +
-            "5–10 кГц — «воздух» и детализация. +6 усилить, −6 убрать полосу.";
+            "Семиполосный тембральный эквалайзер (−6…+6 дБ): 150–300 Гц — бас и гулкость, " +
+            "600 Гц – 2,5 кГц — середина и разборчивость речи, 5–10 кГц — детализация и «воздух». " +
+            "Работает только в режиме STANDARD.";
 
     private static final int ITEM_VOICE = 0, ITEM_NIGHT = 1, ITEM_SYNC = 2,
             ITEM_GROUPING = 3, ITEM_PRIVATE = 4, ITEM_VIRTUAL = 5;
@@ -100,7 +101,7 @@ public class MainActivity extends Activity {
 
     private SeekBar trebleBar, bassBar, centerBar, frontTopBar, rearBar;
     private TextView trebleValue, bassValue, centerValue, frontTopValue, rearValue;
-    private Switch voiceSwitch, nightSwitch, groupingSwitch, privateRearSwitch, virtualSwitch, drcSwitch;
+    private ToggleSwitch voiceSwitch, nightSwitch, groupingSwitch, privateRearSwitch, virtualSwitch, drcSwitch;
 
     // ----- состояние, которое саундбар не сообщает (приложение держит само) -----
     private int trebleLevel = 0, bassLevel = 0;
@@ -114,6 +115,86 @@ public class MainActivity extends Activity {
         FrameLayout pill;
         ImageView icon;
         TextView label;
+    }
+
+    /**
+     * M3-переключатель: трек 52×32 дп, бегунок 16/24 дп. Растягивается по содержимому,
+     * а не по высоте строки (в отличие от Switch, который рисует трек на всю высоту View).
+     */
+    private class ToggleSwitch extends FrameLayout {
+        private final GradientDrawable trackBg = new GradientDrawable();
+        private final GradientDrawable thumbBg = new GradientDrawable();
+        private final View thumb;
+        private boolean checked;
+        private Runnable onToggle;
+
+        ToggleSwitch() {
+            super(MainActivity.this);
+            setClickable(true);
+            trackBg.setCornerRadius(dp(16));
+            trackBg.setColor(SURFACE_HIGH);
+            trackBg.setStroke(dp(1), OUTLINE);
+            setBackground(trackBg);
+            thumb = new View(MainActivity.this);
+            thumbBg.setShape(GradientDrawable.OVAL);
+            thumbBg.setColor(SWITCH_THUMB_OFF);
+            thumb.setBackground(thumbBg);
+            addView(thumb, new FrameLayout.LayoutParams(dp(16), dp(16)));
+            setOnClickListener(v -> {
+                android.util.Log.d("ToggleSwitch", "click, checked=" + checked);
+                setChecked(!checked, true);
+            });
+            applyState(false, false);
+        }
+
+        boolean isChecked() {
+            return checked;
+        }
+
+        void setOnToggle(Runnable r) {
+            onToggle = r;
+        }
+
+        /** Программная установка без события (например, откат при ошибке). */
+        void setChecked(boolean c) {
+            setChecked(c, false);
+        }
+
+        void setChecked(boolean c, boolean notify) {
+            boolean changed = c != checked;
+            checked = c;
+            applyState(c, changed);
+            if (notify && changed && onToggle != null) onToggle.run();
+        }
+
+        private void applyState(boolean on, boolean animate) {
+            trackBg.setColor(on ? PRIMARY : SURFACE_HIGH);
+            trackBg.setStroke(on ? 0 : dp(1), OUTLINE);
+            int size = on ? dp(24) : dp(16);
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) thumb.getLayoutParams();
+            lp.width = size;
+            lp.height = size;
+            thumbBg.setColor(on ? ON_PRIMARY : SWITCH_THUMB_OFF);
+            int from = dp(4);
+            int to = on ? dp(52) - size - dp(4) : dp(4);
+            lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            if (animate) {
+                final int finalTo = to;
+                ValueAnimator a = ValueAnimator.ofInt(lp.leftMargin, finalTo);
+                a.setDuration(180);
+                a.addUpdateListener(anim -> {
+                    FrameLayout.LayoutParams l = (FrameLayout.LayoutParams) thumb.getLayoutParams();
+                    l.leftMargin = (Integer) anim.getAnimatedValue();
+                    l.rightMargin = dp(52) - l.leftMargin - l.width;
+                    thumb.setLayoutParams(l);
+                });
+                a.start();
+            } else {
+                lp.leftMargin = to;
+                lp.rightMargin = dp(52) - lp.leftMargin - lp.width;
+                thumb.setLayoutParams(lp);
+            }
+        }
     }
 
     @Override
@@ -334,7 +415,7 @@ public class MainActivity extends Activity {
         }
 
         Section wooferSec = addSection(home, R.drawable.ic_speaker, "Сабвуфер");
-        wooferSec.content.addView(hint("Громкость НЧ-канала. −12 — выключен, 0 — стандарт, +6 — максимум."));
+        wooferSec.content.addView(hint("Громкость сабвуфера. −12 — минимум, 0 — стандарт, +6 — максимум. На саундбаре центром качельки WOOFER сбрасывается в 0."));
         wooferBar = styledBar(-12, 6, 0, (v, commit) -> {
             wooferValue.setText(wooferLabel(v));
             if (commit && client != null && client.isConnected()) client.setWoofer(v);
@@ -343,7 +424,7 @@ public class MainActivity extends Activity {
         wooferSec.content.addView(verticalBarRow("Уровень", wooferBar, wooferValue), rowParams(dp(8)));
 
         Section syncSec = addSection(home, R.drawable.ic_timer, "Синхронизация");
-        syncSec.content.addView(hint("Задержка звука относительно видео. Если картинка опережает звук (рассинхрон) — увеличьте. 0–300 мс, шаг 25."));
+        syncSec.content.addView(hint("Задержка звука относительно видео: 0–300 мс, шаг 25. Увеличивайте, если звук опережает картинку. Не работает в режимах BT и USB."));
         syncBar = styledBar(0, 12, 0, (v, commit) -> {
             syncValue.setText((v * 25) + " мс");
             if (commit) sendSync(v);
@@ -384,7 +465,7 @@ public class MainActivity extends Activity {
         pages.add(tonePage);
 
         Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон");
-        toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ."));
+        toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ. НЧ (BASS) — тональный баланс низов, а не громкость сабвуфера (она отдельно, на «Главной»)."));
         trebleBar = styledBar(-6, 6, 0, (v, commit) -> {
             trebleValue.setText(fmtLevel(v));
             if (commit) sendTone(true, v);
@@ -424,16 +505,16 @@ public class MainActivity extends Activity {
         settingsPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(settingsPage);
         Section togglesSec = addSection(settingsPage, R.drawable.ic_settings, "Настройки звука");
-        voiceSwitch = toggleRow(togglesSec.content, "Голосовое усиление",
-                "Поднимает средние частоты — диалоги и голоса разборчивее на фоне музыки и эффектов.", ITEM_VOICE);
+        voiceSwitch = toggleRow(togglesSec.content, "Улучшение голоса",
+                "Делает речь в фильмах и сериалах разборчивее — голоса слышнее на фоне музыки и эффектов.", ITEM_VOICE);
         nightSwitch = toggleRow(togglesSec.content, "Ночной режим",
-                "Тише и мягче: убирает резкие пики и хрипы — удобно слушать ночью, не budя домашних.", ITEM_NIGHT);
+                "Понижает общую громкость, сохраняя чёткость диалогов — удобно смотреть вечером, не мешая другим.", ITEM_NIGHT);
         groupingSwitch = toggleRow(togglesSec.content, "Группировка звука",
-                "Все динамики звучат как один источник — без разделения на зоны, единая сцена.", ITEM_GROUPING);
+                "Основной блок и тыловые колонки играют весь звук целиком вместо surround-распределения — для музыки в большом помещении. Все режимы звучат одинаково. Требуются тыловые колонки.", ITEM_GROUPING);
         privateRearSwitch = toggleRow(togglesSec.content, "Приватный тыл",
-                "Тыл тише основного — surround-каналы не перебивают основную дорожку.", ITEM_PRIVATE);
-        virtualSwitch = toggleRow(togglesSec.content, "Виртуальный объём",
-                "Расширяет звуковую сцену — эффект присутствия, как в кинозале.", ITEM_VIRTUAL);
+                "Звук идёт только из тыловых колонок: основной саундбар и сабвуфер замолкают. Режимы звука не влияют. Работает только с подключёнными тыловыми колонками, отключается при Q-Symphony.", ITEM_PRIVATE);
+        virtualSwitch = toggleRow(togglesSec.content, "Dolby Virtual",
+                "Дополнительная виртуализация Dolby — более широкая звуковая сцена. Не путать с режимом DTS VIRTUAL:X. Не работает в режимах BT и USB.", ITEM_VIRTUAL);
 
         LinearLayout drcCol = new LinearLayout(this);
         drcCol.setOrientation(LinearLayout.VERTICAL);
@@ -445,21 +526,20 @@ public class MainActivity extends Activity {
         drcLabel.setTextSize(14);
         drcLabel.setTextColor(TEXT);
         drcRow.addView(drcLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        drcSwitch = new Switch(this);
-        styleSwitch(drcSwitch);
+        drcSwitch = new ToggleSwitch();
         drcSwitch.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
-        drcSwitch.setOnCheckedChangeListener((v, checked) -> {
+        drcSwitch.setOnToggle(() -> {
             if (client == null || !client.isConnected()) {
-                drcSwitch.setChecked(!checked);
+                drcSwitch.setChecked(!drcSwitch.isChecked());
                 toast("Сначала подключитесь");
                 return;
             }
-            client.send(new byte[] { 4, (byte) (checked ? 0x0c : 0x0b), 0, 0, 0 });
-            log("DRC: " + (checked ? "вкл" : "выкл"));
+            client.send(new byte[] { 4, (byte) (drcSwitch.isChecked() ? 0x0c : 0x0b), 0, 0, 0 });
+            log("DRC: " + (drcSwitch.isChecked() ? "вкл" : "выкл"));
         });
         drcRow.addView(drcSwitch);
         drcCol.addView(drcRow);
-        drcCol.addView(hint("Сглаживает перепады громкости: тихое громче, громкое тише — удобно в фильмах с взрывами и шёпотом."), rowParams(dp(2)));
+        drcCol.addView(hint("Уменьшает разницу между громкими и тихими звуками в дорожках Dolby Digital и DTS. Samsung предупреждает: при включении возможны небольшие искажения. На саундбаре переключается удержанием SOUND MODE более 5 сек при выключенном саундбаре."), rowParams(dp(2)));
         togglesSec.content.addView(drcCol, rowParams(dp(8)));
 
         // ================= СТРАНИЦА: ЖУРНАЛ =================
@@ -579,40 +659,6 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    /** M3 Switch: выкл — тёмный трек + серый бегунок 16 дп; вкл — primary-трек + тёмный бегунок 24 дп. */
-    private void styleSwitch(Switch s) {
-        GradientDrawable trackOff = new GradientDrawable();
-        trackOff.setCornerRadius(dp(16));
-        trackOff.setColor(SURFACE_HIGH);
-        trackOff.setStroke(dp(1), OUTLINE);
-        trackOff.setSize(dp(52), dp(32));
-
-        GradientDrawable trackOn = new GradientDrawable();
-        trackOn.setCornerRadius(dp(16));
-        trackOn.setColor(PRIMARY);
-        trackOn.setSize(dp(52), dp(32));
-
-        StateListDrawable track = new StateListDrawable();
-        track.addState(new int[] { android.R.attr.state_checked }, trackOn);
-        track.addState(new int[] {}, trackOff);
-        s.setTrackDrawable(track);
-
-        GradientDrawable thumbOff = new GradientDrawable();
-        thumbOff.setShape(GradientDrawable.OVAL);
-        thumbOff.setColor(SWITCH_THUMB_OFF);
-        thumbOff.setSize(dp(16), dp(16));
-
-        GradientDrawable thumbOn = new GradientDrawable();
-        thumbOn.setShape(GradientDrawable.OVAL);
-        thumbOn.setColor(ON_PRIMARY);
-        thumbOn.setSize(dp(24), dp(24));
-
-        StateListDrawable thumb = new StateListDrawable();
-        thumb.addState(new int[] { android.R.attr.state_checked }, thumbOn);
-        thumb.addState(new int[] {}, thumbOff);
-        s.setThumbDrawable(thumb);
-    }
-
     /** M3 Button: filled (primary) или tonal (primaryContainer), скругление — пилюля. */
     private Button pillButton(String text, boolean filled) {
         Button b = new Button(this);
@@ -689,7 +735,7 @@ public class MainActivity extends Activity {
     }
 
     /** Строка переключателя: метка + свитч, под ними — описание режима. */
-    private Switch toggleRow(LinearLayout parent, String label, String description, int item) {
+    private ToggleSwitch toggleRow(LinearLayout parent, String label, String description, int item) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout row = new LinearLayout(this);
@@ -701,18 +747,9 @@ public class MainActivity extends Activity {
         t.setTextSize(14);
         t.setTextColor(TEXT);
         row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Switch s = new Switch(this);
-        styleSwitch(s);
-        // фиксированный размер, иначе растягивается по высоте строки
+        ToggleSwitch s = new ToggleSwitch();
         s.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
-        s.setOnCheckedChangeListener((v, checked) -> {
-            if (client == null || !client.isConnected()) {
-                s.setChecked(!checked);
-                toast("Сначала подключитесь");
-                return;
-            }
-            sendToggle(item, checked);
-        });
+        s.setOnToggle(() -> sendToggle(item, s.isChecked()));
         row.addView(s);
         col.addView(row);
         col.addView(hint(description), rowParams(dp(2)));

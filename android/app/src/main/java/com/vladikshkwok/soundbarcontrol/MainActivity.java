@@ -259,6 +259,11 @@ public class MainActivity extends Activity {
     }
 
     private Section addSection(LinearLayout parent, int iconRes, String title) {
+        return addSection(parent, iconRes, title, null);
+    }
+
+    /** Карточка-секция; badge — чип-пометка справа в заголовке (например, «только пульт»). */
+    private Section addSection(LinearLayout parent, int iconRes, String title, String badge) {
         Section s = new Section();
         s.card = card();
         LinearLayout header = new LinearLayout(this);
@@ -274,6 +279,14 @@ public class MainActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tp.leftMargin = dp(12);
         header.addView(t, tp);
+        if (badge != null && !badge.isEmpty()) {
+            TextView badgeView = chip(badge, 11);
+            setChipStyle(badgeView, SURFACE_HIGHEST, TEXT_DIM);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            bp.leftMargin = dp(8);
+            header.addView(badgeView, bp);
+        }
         s.card.addView(header);
         s.content = new LinearLayout(this);
         s.content.setOrientation(LinearLayout.VERTICAL);
@@ -467,7 +480,7 @@ public class MainActivity extends Activity {
         wooferValue = chip("0 дБ", 13);
         wooferSec.content.addView(verticalBarRow("Уровень", wooferBar, wooferValue), rowParams(dp(8)));
 
-        Section syncSec = addSection(home, R.drawable.ic_timer, "Синхронизация");
+        Section syncSec = addSection(home, R.drawable.ic_timer, "Синхронизация", "только пульт");
         syncSec.content.addView(hint("Задержка звука относительно видео: 0–300 мс, шаг 25. Увеличивайте, если звук опережает картинку. Не работает в режимах BT и USB."));
         syncBar = styledBar(0, 12, 0, (v, commit) -> {
             syncValue.setText((v * 25) + " мс");
@@ -530,7 +543,7 @@ public class MainActivity extends Activity {
         pages.add(tonePage);
 
         Section mapSec = addSection(tonePage, R.drawable.ic_speaker_group, "Схема динамиков");
-        mapSec.content.addView(hint("Какой динамик за что отвечает: «атмосфера» — верхний фронт для Atmos-эффектов, «тыл» — задние колонки. Без тыловых колонок тыл не звучит. Тап по динамику — сервисный тест (SPEAKER UNIT TEST): шум идёт по динамикам по очереди, на дисплее саундбара видно, какой звучит. Если тест не тот — листай сервис-меню кнопками ниже и запускай вручную."));
+        mapSec.content.addView(hint("Какой динамик за что отвечает: «атмосфера» — верхний фронт для Atmos-эффектов, «тыл» — задние колонки. Без тыловых колонок тыл не звучит. Тап по динамику — сервисный тест (SPEAKER UNIT TEST): шум идёт по динамикам по очереди, на дисплее саундбара видно, какой звучит. Если тест не тот — листай сервис-меню кнопками ниже и запускай вручную: кнопки эмулируют нажатия пульта, прямого SPP-команды для теста нет."));
         GridLayout mapGrid = new GridLayout(this);
         mapGrid.setColumnCount(3);
         String[][] mapRows = {
@@ -582,7 +595,7 @@ public class MainActivity extends Activity {
         svcRow.addView(svcRun, svcParams);
         mapSec.content.addView(svcRow, rowParams(dp(8)));
 
-        Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон");
+        Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон", "только пульт");
         toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ. НЧ (BASS) — тональный баланс низов, а не громкость сабвуфера (она отдельно, на «Главной»)."));
         trebleBar = styledBar(-6, 6, 0, (v, commit) -> {
             trebleValue.setText(fmtLevel(v));
@@ -597,7 +610,7 @@ public class MainActivity extends Activity {
         bassValue = chip("0", 13);
         toneSec.content.addView(verticalBarRow("НЧ (BASS)", bassBar, bassValue), rowParams(dp(14)));
 
-        Section chSec = addSection(tonePage, R.drawable.ic_speaker_group, "Уровень каналов");
+        Section chSec = addSection(tonePage, R.drawable.ic_speaker_group, "Уровень каналов", "только пульт");
         chSec.content.addView(hint("Громкость отдельных динамиков. Центр — голоса и диалоги; атмосфера (верх) — верхний фронт для Atmos-эффектов; тыл — surround-каналы. −6…+6 дБ."));
         centerBar = styledBar(-6, 6, 0, (v, commit) -> {
             centerValue.setText(fmtLevel(v));
@@ -622,7 +635,7 @@ public class MainActivity extends Activity {
         LinearLayout settingsPage = new LinearLayout(this);
         settingsPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(settingsPage);
-        Section togglesSec = addSection(settingsPage, R.drawable.ic_settings, "Настройки звука");
+        Section togglesSec = addSection(settingsPage, R.drawable.ic_settings, "Настройки звука", "только пульт");
         voiceSwitch = toggleRow(togglesSec.content, "Улучшение голоса",
                 "Делает речь в фильмах и сериалах разборчивее — голоса слышнее на фоне музыки и эффектов.", ITEM_VOICE);
         nightSwitch = toggleRow(togglesSec.content, "Ночной режим",
@@ -644,6 +657,12 @@ public class MainActivity extends Activity {
         drcLabel.setTextSize(14);
         drcLabel.setTextColor(TEXT);
         drcRow.addView(drcLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView drcTag = chip("SPP", 10);
+        setChipStyle(drcTag, SURFACE_HIGHEST, TEXT_DIM);
+        LinearLayout.LayoutParams dtp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dtp.rightMargin = dp(8);
+        drcRow.addView(drcTag, dtp);
         drcSwitch = new ToggleSwitch();
         drcSwitch.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
         drcSwitch.setOnToggle(() -> {
@@ -652,12 +671,12 @@ public class MainActivity extends Activity {
                 toast("Сначала подключитесь");
                 return;
             }
-            client.send(new byte[] { 4, (byte) (drcSwitch.isChecked() ? 0x0c : 0x0b), 0, 0, 0 });
+            client.setDrc(drcSwitch.isChecked());
             log("DRC: " + (drcSwitch.isChecked() ? "вкл" : "выкл"));
         });
         drcRow.addView(drcSwitch);
         drcCol.addView(drcRow);
-        drcCol.addView(hint("Уменьшает разницу между громкими и тихими звуками в дорожках Dolby Digital и DTS. Samsung предупреждает: при включении возможны небольшие искажения. На саундбаре переключается удержанием SOUND MODE более 5 сек при выключенном саундбаре."), rowParams(dp(2)));
+        drcCol.addView(hint("Уменьшает разницу между громкими и тихими звуками в дорожках Dolby Digital и DTS. Samsung предупреждает: при включении возможны небольшие искажения. На саундбаре переключается удержанием SOUND MODE более 5 сек при выключенном саундбаре. Это единственная настройка страницы, которая управляется напрямую по Bluetooth (кадр EE 13); остальные — эмуляция кнопок пульта."), rowParams(dp(2)));
         togglesSec.content.addView(drcCol, rowParams(dp(8)));
 
         // ================= СТРАНИЦА: ЖУРНАЛ =================
@@ -1004,14 +1023,16 @@ public class MainActivity extends Activity {
 
     /** TONE: открыть страницу, выбрать полосу, шагнуть значение, подтвердить. */
     private void sendTone(boolean treble, int target) {
-        runSession("Тон " + (treble ? "ВЧ" : "НЧ") + " → " + fmtLevel(target), () -> toneFrames(treble, target));
+        // текущее значение снимаем до кадров: поллинг состояния его не меняет,
+        // а присваивание ниже гнало бы фоновый поток (diff всегда 0)
+        final int current = treble ? trebleLevel : bassLevel;
+        runSession("Тон " + (treble ? "ВЧ" : "НЧ") + " → " + fmtLevel(target), () -> toneFrames(treble, current, target));
         if (treble) trebleLevel = target; else bassLevel = target;
     }
 
     /** Кадры TONE без обёртки (для профилей); вызывать в фоновом потоке сессии. */
-    private void toneFrames(boolean treble, int target) {
+    private void toneFrames(boolean treble, int current, int target) {
         int band = treble ? 0 : 1;
-        int current = treble ? trebleLevel : bassLevel;
         frame(() -> client.openTone());
         for (int i = 0; i < band; i++) {
             frame(() -> client.navPrev()); // 0x42 = следующая полоса
@@ -1027,15 +1048,16 @@ public class MainActivity extends Activity {
     /** CH LEVEL: полосы страницы — CENTER (0), FRONT TOP (1), REAR (2); шаг = 1 дБ. */
     private void sendChLevel(int band, int target) {
         String[] names = { "Центр", "Атмосфера", "Тыл" };
-        runSession("Уровень " + names[band] + " → " + fmtLevel(target), () -> chFrames(band, target));
+        // текущее значение снимаем до кадров — см. комментарий в sendTone
+        final int current = band == 0 ? centerLevel : band == 1 ? frontTopLevel : rearLevel;
+        runSession("Уровень " + names[band] + " → " + fmtLevel(target), () -> chFrames(band, current, target));
         if (band == 0) centerLevel = target;
         else if (band == 1) frontTopLevel = target;
         else rearLevel = target;
     }
 
     /** Кадры CH LEVEL без обёртки (для профилей); вызывать в фоновом потоке сессии. */
-    private void chFrames(int band, int target) {
-        int current = band == 0 ? centerLevel : band == 1 ? frontTopLevel : rearLevel;
+    private void chFrames(int band, int current, int target) {
         frame(() -> client.openChLevel());
         for (int i = 0; i < band; i++) {
             frame(() -> client.navPrev());
@@ -1149,19 +1171,22 @@ public class MainActivity extends Activity {
     /** Профиль-набор: режим + каналы + тон + сабвуфер + тумблеры + DRC одной сессией кадров. */
     private void applyProfile(int p) {
         final int[] s = PROFILES[p];
+        // текущие уровни снимаем до кадров — иначе гонка с присваиванием ниже
+        final int curCenter = centerLevel, curFrontTop = frontTopLevel, curRear = rearLevel;
+        final int curBass = bassLevel, curTreble = trebleLevel;
         runSession("Профиль: " + PROFILE_NAMES[p], () -> {
             frame(() -> client.setMode(s[0]));
-            chFrames(0, s[1]);
-            chFrames(1, s[2]);
-            chFrames(2, s[3]);
-            toneFrames(true, s[5]);
-            toneFrames(false, s[4]);
+            chFrames(0, curCenter, s[1]);
+            chFrames(1, curFrontTop, s[2]);
+            chFrames(2, curRear, s[3]);
+            toneFrames(true, curTreble, s[5]);
+            toneFrames(false, curBass, s[4]);
             frame(() -> client.setWoofer(s[6]));
             if (voiceSwitch.isChecked() != (s[7] == 1)) toggleFrames(ITEM_VOICE, s[7] == 1);
             if (nightSwitch.isChecked() != (s[8] == 1)) toggleFrames(ITEM_NIGHT, s[8] == 1);
             if (virtualSwitch.isChecked() != (s[9] == 1)) toggleFrames(ITEM_VIRTUAL, s[9] == 1);
             if (drcSwitch.isChecked() != (s[10] == 1)) {
-                frame(() -> client.send(new byte[] { 4, (byte) (s[10] == 1 ? 0x0c : 0x0b), 0, 0, 0 }));
+                frame(() -> client.setDrc(s[10] == 1));
             }
         });
         // состояние и UI сразу — саундбар догонит кадрами
@@ -1373,6 +1398,10 @@ public class MainActivity extends Activity {
         int pos = level == -12 ? 0 : level + 12;
         wooferBar.setProgress(pos);
         wooferValue.setText(wooferLabel(level));
+        if (data.length >= 8 && (data[0] & 0xff) == 0x13) {
+            boolean drcOn = (data[7] & 0xff) == 1;
+            if (drcOn != drcSwitch.isChecked()) drcSwitch.setChecked(drcOn, false);
+        }
         log("Состояние: режим=" + MODES[modeIndexOf(mode)] + ", сабвуфер=" + wooferLabel(level));
     }
 

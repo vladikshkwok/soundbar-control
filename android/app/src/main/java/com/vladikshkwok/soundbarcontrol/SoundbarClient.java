@@ -13,9 +13,10 @@ import java.util.UUID;
 /**
  * SPP-клиент саундбара Samsung HW-Q600F поверх RFCOMM-сокета.
  *
- *实例 API: конструктор (устройство, callback), connect() в фоне,
- * send/setMode/setWoofer/sendEq/sendMenuKey, disconnect().
- * Состояние приходит через Callback.onState(byte[]): data[5]=код режима, data[6]=raw сабвуфера.
+ * API: конструктор (устройство, callback), connect() в фоне,
+ * send/setMode/setWoofer/sendEq/setDrc/sendMenuKey, disconnect().
+ * Состояние приходит через Callback.onState(byte[]): data[5]=код режима,
+ * data[6]=raw сабвуфера, data[7]=raw DRC.
  */
 public final class SoundbarClient {
 
@@ -33,7 +34,8 @@ public final class SoundbarClient {
         /** Отладочный лог: каждый принятый кадр (для разбора протокола). */
         void onLog(String line);
 
-        /** data[5]=код режима звука, data[6]=raw сабвуфера (0 = -12, иначе level+12). */
+        /** data[5]=код режима звука, data[6]=raw сабвуфера (0 = -12, иначе level+12),
+         * data[7]=raw DRC (0/1; 0, если саундбар его не сообщал). */
         void onState(byte[] data);
     }
 
@@ -52,6 +54,8 @@ public final class SoundbarClient {
     private volatile String model;
     private volatile Integer modeCode;
     private volatile Integer wooferRaw;
+    /** DRC (EE 0x13): 0 = выкл, 1 = вкл; обновляется эхом кадра саундбара. */
+    private volatile Integer drcRaw;
     private final Object modelLock = new Object();
 
     public SoundbarClient(BluetoothDevice device, Callback callback) {
@@ -176,6 +180,14 @@ public final class SoundbarClient {
     public void setWoofer(int level) {
         int v = level <= -7 ? 0 : level + 12;
         sendSet(5, v, 0, 0, 0, 0);
+    }
+
+    /**
+     * DRC: EE 0x13 — двухзначная команда (00 = DRC-OFF, 01 = DRC-ON);
+     * саундбар отвечает эхом кадра EE 13, состояние подхватывается поллингом.
+     */
+    public void setDrc(boolean on) {
+        sendSet(0x13, on ? 1 : 0, 0, 0, 0, 0);
     }
 
     /** Эквалайзер: EE 06, пять байт с запечкованными полу-байтами (nibble = level+6). */
@@ -339,14 +351,18 @@ public final class SoundbarClient {
         switch (command) {
             case 4:
                 modeCode = payload[0] & 0xFF;
-                publishState();
+                publishState(command);
                 break;
             case 5:
                 wooferRaw = payload[0] & 0xFF;
-                publishState();
+                publishState(command);
+                break;
+            case 0x13:
+                drcRaw = payload[0] & 0xFF;
+                publishState(command);
                 break;
             case 0x15:
-                publishState();
+                publishState(command);
                 break;
             default:
                 break;
@@ -362,15 +378,21 @@ public final class SoundbarClient {
         return sb.toString();
     }
 
-    private void publishState() {
+    /**
+     * Публикация состояния; data[0]=команда-триггер (UI сверяет DRC только по 0x13,
+     * чтобы эхо EE 04 до прихода EE 13 не дёргало переключатель).
+     */
+    private void publishState(int trigger) {
         Integer mode = modeCode;
         if (mode == null) {
             return;
         }
         int woofer = wooferRaw == null ? 0 : wooferRaw;
-        byte[] data = new byte[7];
+        byte[] data = new byte[8];
+        data[0] = (byte) trigger;
         data[5] = mode.byteValue();
         data[6] = (byte) woofer;
+        data[7] = drcRaw == null ? 0 : drcRaw.byteValue();
         callback.onState(data);
     }
 

@@ -22,6 +22,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
@@ -58,19 +59,35 @@ public class MainActivity extends Activity {
     private static final int ERROR_CONTAINER = 0xFF421B17;
     private static final int SWITCH_THUMB_OFF = 0xFF93A5A1;
 
-    private static final String[] MODES = { "STANDARD", "SURROUND", "GAME PRO", "ADAPTIVE", "DTS VIRTUAL:X" };
+    private static final String[] MODES = { "STANDARD", "SURROUND SOUND", "GAME PRO", "ADAPTIVE SOUND", "DTS VIRTUAL:X" };
     private static final int[] MODE_CODES = { 0, 6, 8, 9, 10 };
     private static final String[] MODE_DESCRIPTIONS = {
-            "STANDARD — оригинальное звучание: дорожка воспроизводится как есть (2.0 → 2.1, 5.1 → 3.1, Atmos → 3.1.2). Ручной эквалайзер доступен только в этом режиме.",
-            "SURROUND SOUND — расширяет звуковую сцену и задействует больше каналов, даже если исходник записан в стерео. Фильмы, сериалы, музыка с эффектом объёма.",
-            "GAME PRO — обработка звука для погружения в игру: пространственные эффекты и чёткое позиционирование звуков.",
-            "ADAPTIVE SOUND — анализирует контент в реальном времени и автоматически адаптирует звуковое поле. Универсальный режим для фильмов, сериалов и ТВ.",
-            "DTS VIRTUAL:X — виртуальное объёмное звучание независимо от исходного формата (обработка, а не декодирование DTS:X)." };
+            "STANDARD — оригинальное звучание без обработки: 2.0 → 2.1, 5.1 → 3.1, Atmos → 3.1.2 (с тылом 5.1 и 5.1.2). Ручной эквалайзер доступен только в этом режиме.",
+            "SURROUND SOUND — расширяет звуковую сцену и задействует больше каналов, даже если исходник записан в стерео; каналы 3.1.2 (с тылом 5.1.2). Фильмы, сериалы, музыка с эффектом объёма.",
+            "GAME PRO — обработка звука для погружения в игру: пространственные эффекты и чёткое позиционирование звуков; каналы 3.1.2 (с тылом 5.1.2).",
+            "ADAPTIVE SOUND — анализирует контент в реальном времени и автоматически адаптирует звуковое поле; каналы 3.1.2 (с тылом 5.1.2). Универсальный режим для фильмов, сериалов и ТВ.",
+            "DTS VIRTUAL:X — виртуальное объёмное звучание независимо от исходного формата (обработка, а не декодирование DTS:X); каналы 3.1.2 (с тылом 5.1.2)." };
     private static final String[] EQ_FREQS = { "150 Гц", "300 Гц", "600 Гц", "1,2 кГц", "2,5 кГц", "5 кГц", "10 кГц" };
     private static final String EQ_BANDS_HINT =
             "Семиполосный тембральный эквалайзер (−6…+6 дБ): 150–300 Гц — бас и гулкость, " +
             "600 Гц – 2,5 кГц — середина и разборчивость речи, 5–10 кГц — детализация и «воздух». " +
             "Работает только в режиме STANDARD.";
+
+    /** Пресеты EQ (стартовые, подстройка на слух). */
+    private static final String[] EQ_PRESET_NAMES = { "Ровный", "Диалоги", "Кино", "Музыка" };
+    private static final int[][] EQ_PRESETS = {
+            { 0, 0, 0, 0, 0, 0, 0 },
+            { -1, -1, 0, 2, 3, 1, 0 },
+            { 2, 1, 0, 0, 1, 2, 3 },
+            { 2, 0, -1, 0, 1, 0, 2 } };
+
+    /** Профили-наборы из руководства: режим, центр, верх, тыл, НЧ, ВЧ, сабвуфер, голос, ночь, virtual, DRC. */
+    private static final String[] PROFILE_NAMES = { "Кино", "Игры", "Музыка", "Ночной" };
+    private static final int[][] PROFILES = {
+            { 0, 2, 2, 0, 0, 0, 2, 0, 0, 0, 0 },
+            { 8, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0 },
+            { 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0 },
+            { 0, 2, 0, 0, 0, 0, -6, 0, 1, 0, 0 } };
 
     private static final int ITEM_VOICE = 0, ITEM_NIGHT = 1, ITEM_SYNC = 2,
             ITEM_GROUPING = 3, ITEM_PRIVATE = 4, ITEM_VIRTUAL = 5;
@@ -102,6 +119,8 @@ public class MainActivity extends Activity {
     private SeekBar trebleBar, bassBar, centerBar, frontTopBar, rearBar;
     private TextView trebleValue, bassValue, centerValue, frontTopValue, rearValue;
     private ToggleSwitch voiceSwitch, nightSwitch, groupingSwitch, privateRearSwitch, virtualSwitch, drcSwitch;
+    private final List<TextView> rearCells = new ArrayList<>();
+    private boolean rearConnected = true;
 
     // ----- состояние, которое саундбар не сообщает (приложение держит само) -----
     private int trebleLevel = 0, bassLevel = 0;
@@ -413,12 +432,34 @@ public class MainActivity extends Activity {
             }
             modeSec.content.addView(row, rowParams(r == 0 ? dp(12) : dp(8)));
         }
+        // профили-наборы: режим + каналы + тон + сабвуфер + тумблеры одной цепочкой (две строки по два)
+        int[][] profRows = { { 0, 1 }, { 2, 3 } };
+        for (int r = 0; r < profRows.length; r++) {
+            LinearLayout profRow = new LinearLayout(this);
+            profRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int k = 0; k < profRows[r].length; k++) {
+                final int pi = profRows[r][k];
+                Button b = pillButton(PROFILE_NAMES[pi], false);
+                b.setTextSize(13);
+                b.setPadding(dp(14), dp(8), dp(14), dp(8));
+                b.setOnClickListener(v -> applyProfile(pi));
+                LinearLayout.LayoutParams pb = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (k > 0) pb.leftMargin = dp(8);
+                profRow.addView(b, pb);
+            }
+            modeSec.content.addView(profRow, rowParams(dp(12)));
+        }
+        modeSec.content.addView(hint("Профили — стартовые наборы из руководства (отправят режим, каналы, тон, сабвуфер и тумблеры одной цепочкой). Дальше подстройте на слух."), rowParams(dp(8)));
 
         Section wooferSec = addSection(home, R.drawable.ic_speaker, "Сабвуфер");
-        wooferSec.content.addView(hint("Громкость сабвуфера. −12 — минимум, 0 — стандарт, +6 — максимум. На саундбаре центром качельки WOOFER сбрасывается в 0."));
+        wooferSec.content.addView(hint("Громкость сабвуфера. −12 — минимум, 0 — стандарт, +6 — максимум; между −12 и −6 промежуточных уровней нет. На саундбаре центром качельки WOOFER сбрасывается в 0."));
         wooferBar = styledBar(-12, 6, 0, (v, commit) -> {
-            wooferValue.setText(wooferLabel(v));
-            if (commit && client != null && client.isConnected()) client.setWoofer(v);
+            // между −12 и −6 промежуточных уровней у саундбара нет — притягиваем к −12
+            int eff = v <= -7 ? -12 : v;
+            if (eff != v) wooferBar.setProgress(eff + 12);
+            wooferValue.setText(wooferLabel(eff));
+            if (commit && client != null && client.isConnected()) client.setWoofer(eff);
         });
         wooferValue = chip("0 дБ", 13);
         wooferSec.content.addView(verticalBarRow("Уровень", wooferBar, wooferValue), rowParams(dp(8)));
@@ -438,6 +479,27 @@ public class MainActivity extends Activity {
         pages.add(eqPage);
         Section eqSec = addSection(eqPage, R.drawable.ic_equalizer, "Эквалайзер");
         eqSec.content.addView(hint(EQ_BANDS_HINT));
+        LinearLayout eqPresetRow = new LinearLayout(this);
+        eqPresetRow.setOrientation(LinearLayout.VERTICAL);
+        int[][] eqPresetRows = { { 0, 1 }, { 2, 3 } };
+        for (int r = 0; r < eqPresetRows.length; r++) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int k = 0; k < eqPresetRows[r].length; k++) {
+                final int pi = eqPresetRows[r][k];
+                Button b = pillButton(EQ_PRESET_NAMES[pi], false);
+                b.setTextSize(13);
+                b.setPadding(dp(14), dp(8), dp(14), dp(8));
+                b.setOnClickListener(v -> applyEqPreset(pi));
+                LinearLayout.LayoutParams pb = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (k > 0) pb.leftMargin = dp(8);
+                row.addView(b, pb);
+            }
+            eqPresetRow.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        eqSec.content.addView(eqPresetRow, rowParams(dp(8)));
         for (int i = 0; i < 7; i++) {
             final int idx = i;
             eqValues[i] = chip("0", 13);
@@ -463,6 +525,41 @@ public class MainActivity extends Activity {
         LinearLayout tonePage = new LinearLayout(this);
         tonePage.setOrientation(LinearLayout.VERTICAL);
         pages.add(tonePage);
+
+        Section mapSec = addSection(tonePage, R.drawable.ic_speaker_group, "Схема динамиков");
+        mapSec.content.addView(hint("Какой динамик за что отвечает: «атмосфера» — верхний фронт для Atmos-эффектов, «тыл» — задние колонки. Без тыловых колонок тыл не звучит."));
+        GridLayout mapGrid = new GridLayout(this);
+        mapGrid.setColumnCount(3);
+        String[][] mapRows = {
+                { "ФРОНТ L", "ЦЕНТР", "ФРОНТ R" },
+                { "АТМОС L", "САБВУФЕР", "АТМОС R" },
+                { "ТЫЛ L", "", "ТЫЛ R" } };
+        for (int r = 0; r < mapRows.length; r++) {
+            for (int c = 0; c < mapRows[r].length; c++) {
+                if (mapRows[r][c].isEmpty()) {
+                    View spacer = new View(this);
+                    mapGrid.addView(spacer, mapCellParams());
+                    continue;
+                }
+                TextView cell = mapCell(mapRows[r][c]);
+                if (mapRows[r][c].startsWith("ТЫЛ")) {
+                    rearCells.add(cell);
+                    cell.setAlpha(rearConnected ? 1f : 0.35f);
+                }
+                mapGrid.addView(cell, mapCellParams());
+            }
+        }
+        mapSec.content.addView(mapGrid, rowParams(dp(8)));
+        Button rearToggle = pillButton(rearConnected ? "Тыл: подключены" : "Тыл: нет", false);
+        rearToggle.setOnClickListener(v -> {
+            rearConnected = !rearConnected;
+            rearToggle.setText(rearConnected ? "Тыл: подключены" : "Тыл: нет");
+            for (TextView t : rearCells) t.setAlpha(rearConnected ? 1f : 0.35f);
+        });
+        LinearLayout mapBtnRow = new LinearLayout(this);
+        mapBtnRow.setGravity(Gravity.END);
+        mapBtnRow.addView(rearToggle);
+        mapSec.content.addView(mapBtnRow, rowParams(dp(8)));
 
         Section toneSec = addSection(tonePage, R.drawable.ic_tune, "Тон");
         toneSec.content.addView(hint("Общий баланс частот: ВЧ — яркость и детализация, НЧ — басовитость. −6…+6 дБ. НЧ (BASS) — тональный баланс низов, а не громкость сабвуфера (она отдельно, на «Главной»)."));
@@ -560,6 +657,7 @@ public class MainActivity extends Activity {
             pages.get(i).setVisibility(i == TAB_HOME ? View.VISIBLE : View.GONE);
         }
         selectTab(TAB_HOME);
+        highlightModes(); // до подключения все чипы режимов — контурные
         return root;
     }
 
@@ -872,42 +970,48 @@ public class MainActivity extends Activity {
 
     /** TONE: открыть страницу, выбрать полосу, шагнуть значение, подтвердить. */
     private void sendTone(boolean treble, int target) {
+        runSession("Тон " + (treble ? "ВЧ" : "НЧ") + " → " + fmtLevel(target), () -> toneFrames(treble, target));
+        if (treble) trebleLevel = target; else bassLevel = target;
+    }
+
+    /** Кадры TONE без обёртки (для профилей); вызывать в фоновом потоке сессии. */
+    private void toneFrames(boolean treble, int target) {
         int band = treble ? 0 : 1;
         int current = treble ? trebleLevel : bassLevel;
-        runSession("Тон " + (treble ? "ВЧ" : "НЧ") + " → " + fmtLevel(target), () -> {
-            frame(() -> client.openTone());
-            for (int i = 0; i < band; i++) {
-                frame(() -> client.navPrev()); // 0x42 = следующая полоса
-            }
-            int diff = target - current;
-            for (int i = 0; i < Math.abs(diff); i++) {
-                if (diff > 0) frame(() -> client.adjustUp());
-                else frame(() -> client.adjustDown());
-            }
-            frame(() -> client.sendEnter());
-        });
-        if (treble) trebleLevel = target; else bassLevel = target;
+        frame(() -> client.openTone());
+        for (int i = 0; i < band; i++) {
+            frame(() -> client.navPrev()); // 0x42 = следующая полоса
+        }
+        int diff = target - current;
+        for (int i = 0; i < Math.abs(diff); i++) {
+            if (diff > 0) frame(() -> client.adjustUp());
+            else frame(() -> client.adjustDown());
+        }
+        frame(() -> client.sendEnter());
     }
 
     /** CH LEVEL: полосы страницы — CENTER (0), FRONT TOP (1), REAR (2); шаг = 1 дБ. */
     private void sendChLevel(int band, int target) {
-        int current = band == 0 ? centerLevel : band == 1 ? frontTopLevel : rearLevel;
         String[] names = { "Центр", "Атмосфера", "Тыл" };
-        runSession("Уровень " + names[band] + " → " + fmtLevel(target), () -> {
-            frame(() -> client.openChLevel());
-            for (int i = 0; i < band; i++) {
-                frame(() -> client.navPrev());
-            }
-            int diff = target - current;
-            for (int i = 0; i < Math.abs(diff); i++) {
-                if (diff > 0) frame(() -> client.adjustUp());
-                else frame(() -> client.adjustDown());
-            }
-            frame(() -> client.sendEnter());
-        });
+        runSession("Уровень " + names[band] + " → " + fmtLevel(target), () -> chFrames(band, target));
         if (band == 0) centerLevel = target;
         else if (band == 1) frontTopLevel = target;
         else rearLevel = target;
+    }
+
+    /** Кадры CH LEVEL без обёртки (для профилей); вызывать в фоновом потоке сессии. */
+    private void chFrames(int band, int target) {
+        int current = band == 0 ? centerLevel : band == 1 ? frontTopLevel : rearLevel;
+        frame(() -> client.openChLevel());
+        for (int i = 0; i < band; i++) {
+            frame(() -> client.navPrev());
+        }
+        int diff = target - current;
+        for (int i = 0; i < Math.abs(diff); i++) {
+            if (diff > 0) frame(() -> client.adjustUp());
+            else frame(() -> client.adjustDown());
+        }
+        frame(() -> client.sendEnter());
     }
 
     /** SYNC: через меню настроек — уровень 0..12 → 0..300 мс. */
@@ -930,16 +1034,106 @@ public class MainActivity extends Activity {
 
     /** Переключатель: меню настроек → пункт → строка значения → флип → Enter. */
     private void sendToggle(int item, boolean checked) {
+        runSession(toggleName(item) + " → " + (checked ? "ON" : "OFF"), () -> toggleFrames(item, checked));
+    }
+
+    private String toggleName(int item) {
         String[] names = { "VOICE ENHANCE", "NIGHT MODE", "SYNC", "SOUND GROUPING", "PRIVATE REAR", "VIRTUAL" };
-        runSession(names[item] + " → " + (checked ? "ON" : "OFF"), () -> {
-            frame(() -> client.openSettings());
-            for (int i = 0; i < item; i++) {
-                frame(() -> client.navNext());
+        return names[item];
+    }
+
+    /** Кадры переключателя без обёртки (для профилей); вызывать в фоновом потоке сессии. */
+    private void toggleFrames(int item, boolean checked) {
+        frame(() -> client.openSettings());
+        for (int i = 0; i < item; i++) {
+            frame(() -> client.navNext());
+        }
+        frame(() -> client.adjustUp()); // заголовок → строка значения
+        frame(() -> client.adjustUp()); // переключить
+        frame(() -> client.sendEnter());
+    }
+
+    /** Профиль-набор: режим + каналы + тон + сабвуфер + тумблеры + DRC одной сессией кадров. */
+    private void applyProfile(int p) {
+        final int[] s = PROFILES[p];
+        runSession("Профиль: " + PROFILE_NAMES[p], () -> {
+            frame(() -> client.setMode(s[0]));
+            chFrames(0, s[1]);
+            chFrames(1, s[2]);
+            chFrames(2, s[3]);
+            toneFrames(true, s[5]);
+            toneFrames(false, s[4]);
+            frame(() -> client.setWoofer(s[6]));
+            if (voiceSwitch.isChecked() != (s[7] == 1)) toggleFrames(ITEM_VOICE, s[7] == 1);
+            if (nightSwitch.isChecked() != (s[8] == 1)) toggleFrames(ITEM_NIGHT, s[8] == 1);
+            if (virtualSwitch.isChecked() != (s[9] == 1)) toggleFrames(ITEM_VIRTUAL, s[9] == 1);
+            if (drcSwitch.isChecked() != (s[10] == 1)) {
+                frame(() -> client.send(new byte[] { 4, (byte) (s[10] == 1 ? 0x0c : 0x0b), 0, 0, 0 }));
             }
-            frame(() -> client.adjustUp()); // заголовок → строка значения
-            frame(() -> client.adjustUp()); // переключить
-            frame(() -> client.sendEnter());
         });
+        // состояние и UI сразу — саундбар догонит кадрами
+        activeMode = s[0];
+        highlightModes();
+        if (modeHint != null) modeHint.setText(MODE_DESCRIPTIONS[modeIndexOf(s[0])]);
+        centerLevel = s[1];
+        frontTopLevel = s[2];
+        rearLevel = s[3];
+        bassLevel = s[4];
+        trebleLevel = s[5];
+        centerBar.setProgress(s[1] + 6);
+        centerValue.setText(fmtLevel(s[1]));
+        frontTopBar.setProgress(s[2] + 6);
+        frontTopValue.setText(fmtLevel(s[2]));
+        rearBar.setProgress(s[3] + 6);
+        rearValue.setText(fmtLevel(s[3]));
+        bassBar.setProgress(s[4] + 6);
+        bassValue.setText(fmtLevel(s[4]));
+        trebleBar.setProgress(s[5] + 6);
+        trebleValue.setText(fmtLevel(s[5]));
+        int eff = s[6] <= -7 ? -12 : s[6];
+        wooferBar.setProgress(eff + 12);
+        wooferValue.setText(wooferLabel(eff));
+        voiceSwitch.setChecked(s[7] == 1, false);
+        nightSwitch.setChecked(s[8] == 1, false);
+        virtualSwitch.setChecked(s[9] == 1, false);
+        drcSwitch.setChecked(s[10] == 1, false);
+        log("Профиль " + PROFILE_NAMES[p] + " применён");
+    }
+
+    /** Пресет EQ: выставить полосы и отправить одним кадром. */
+    private void applyEqPreset(int p) {
+        for (int i = 0; i < 7; i++) {
+            eqBars[i].setProgress(EQ_PRESETS[p][i] + 6);
+            eqValues[i].setText(fmtLevel(EQ_PRESETS[p][i]));
+        }
+        sendEq();
+        log("EQ-пресет: " + EQ_PRESET_NAMES[p]
+                + (activeMode != 0 ? " (полосы работают только в режиме STANDARD)" : ""));
+    }
+
+    /** Ячейка схемы динамиков: скруглённая плашка с подписью. */
+    private TextView mapCell(String label) {
+        TextView t = new TextView(this);
+        t.setText(label);
+        t.setTextSize(11);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(TEXT_DIM);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(SURFACE_HIGH);
+        g.setCornerRadius(dp(8));
+        g.setStroke(dp(1), OUTLINE);
+        t.setBackground(g);
+        t.setPadding(dp(6), dp(10), dp(6), dp(10));
+        return t;
+    }
+
+    private GridLayout.LayoutParams mapCellParams() {
+        GridLayout.LayoutParams p = new GridLayout.LayoutParams();
+        p.width = 0;
+        p.height = GridLayout.LayoutParams.WRAP_CONTENT;
+        p.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, 1f);
+        p.setMargins(dp(3), dp(3), dp(3), dp(3));
+        return p;
     }
 
     // ============================ подключение ============================

@@ -1281,6 +1281,9 @@ public class MainActivity extends Activity {
             @Override public void onState(byte[] data) {
                 runOnUiThread(() -> applyState(data));
             }
+            @Override public void onLog(String line) {
+                runOnUiThread(() -> log(line));
+            }
         });
         client.connect();
     }

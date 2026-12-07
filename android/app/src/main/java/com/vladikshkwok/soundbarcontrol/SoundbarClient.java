@@ -26,9 +26,12 @@ public final class SoundbarClient {
     /** Запрос состояния: FF EE 05 01 00 00 00 00 00 -> пакет EE-кадров, конец = EE 0x15. */
     private static final byte[] STATE_REQUEST = {(byte) 0xFF, (byte) 0xEE, 0x05, 0x01, 0, 0, 0, 0, 0};
 
-    /** Callback интерфейса: статус (поток/ошибки) и состояние саундбара. */
+    /** Callback интерфейса: статус (поток/ошибки), лог кадров и состояние саундбара. */
     public interface Callback {
         void onStatus(String status);
+
+        /** Отладочный лог: каждый принятый кадр (для разбора протокола). */
+        void onLog(String line);
 
         /** data[5]=код режима звука, data[6]=raw сабвуфера (0 = -12, иначе level+12). */
         void onState(byte[] data);
@@ -95,6 +98,21 @@ public final class SoundbarClient {
             }
             callback.onStatus("Подключено: " + model);
             send(STATE_REQUEST);
+            // Периодический опрос состояния: подхватываем изменения, сделанные с пульта.
+            Thread poller = new Thread(() -> {
+                while (!closed && connected) {
+                    try {
+                        Thread.sleep(3000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (connected && !closed) {
+                        send(STATE_REQUEST);
+                    }
+                }
+            });
+            poller.setDaemon(true);
+            poller.start();
         } catch (IOException error) {
             connected = false;
             callback.onStatus("Ошибка соединения: " + error.getMessage());
@@ -137,6 +155,7 @@ public final class SoundbarClient {
         }
         try {
             synchronized (this) {
+                callback.onLog(">> " + hex(packet));
                 out.write(packet);
                 out.flush();
             }
@@ -306,6 +325,7 @@ public final class SoundbarClient {
     }
 
     private void handleFrame(int marker, int command, byte[] payload) {
+        callback.onLog(String.format("<< %02X %02X [%s]", marker, command, hex(payload)));
         if (marker == 0xED && command == 0x06) {
             model = payloadText(payload);
             synchronized (modelLock) {
@@ -319,9 +339,11 @@ public final class SoundbarClient {
         switch (command) {
             case 4:
                 modeCode = payload[0] & 0xFF;
+                publishState();
                 break;
             case 5:
                 wooferRaw = payload[0] & 0xFF;
+                publishState();
                 break;
             case 0x15:
                 publishState();
@@ -329,6 +351,15 @@ public final class SoundbarClient {
             default:
                 break;
         }
+    }
+
+    private static String hex(byte[] data) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : data) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(String.format("%02X", b));
+        }
+        return sb.toString();
     }
 
     private void publishState() {

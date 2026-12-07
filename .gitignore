@@ -4,3 +4,4 @@ __pycache__/
 android/build/
 android/*.apk
 android/*.apk.idsig
+android/debug.keystore

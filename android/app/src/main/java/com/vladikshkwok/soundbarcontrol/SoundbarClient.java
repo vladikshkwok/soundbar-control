@@ -8,41 +8,108 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.LinkedBlockingQueue;
-import java.util.concurrent.TimeUnit;
 
-/** SPP-клиент саундбара Samsung HW-Q600F поверх RFCOMM-сокета. */
-public final class SoundbarClient implements AutoCloseable {
+/**
+ * SPP-клиент саундбара Samsung HW-Q600F поверх RFCOMM-сокета.
+ *
+ *实例 API: конструктор (устройство, callback), connect() в фоне,
+ * send/setMode/setWoofer/sendEq/sendMenuKey, disconnect().
+ * Состояние приходит через Callback.onState(byte[]): data[5]=код режима, data[6]=raw сабвуфера.
+ */
+public final class SoundbarClient {
 
     public static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
-    public static final String MODEL = "HW-Q600F";
-    /** Режимы звука: код протокола -> отображаемое имя (cmd 4). */
-    public static final String[] MODE_NAMES = {"Standard", "Surround Sound", "Game Pro", "Adaptive Sound", "DTS Virtual:X"};
-    public static final int[] MODE_CODES = {0, 6, 8, 9, 10};
 
+    /** Кадр-запрос модели: FF ED 02 EE 00 -> ответ ED 06 с именем модели. */
     private static final byte[] IDENTITY_REQUEST = {(byte) 0xFF, (byte) 0xED, 0x02, (byte) 0xEE, 0x00};
+    /** Запрос состояния: FF EE 05 01 00 00 00 00 00 -> пакет EE-кадров, конец = EE 0x15. */
     private static final byte[] STATE_REQUEST = {(byte) 0xFF, (byte) 0xEE, 0x05, 0x01, 0, 0, 0, 0, 0};
 
-    private final BluetoothSocket socket;
-    private final InputStream input;
-    private final OutputStream output;
-    private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
-    private final LinkedBlockingQueue<byte[]> incoming = new LinkedBlockingQueue<>();
-    private volatile boolean closed;
+    /** Callback интерфейса: статус (поток/ошибки) и состояние саундбара. */
+    public interface Callback {
+        void onStatus(String status);
 
-    private SoundbarClient(BluetoothSocket socket) throws IOException {
-        this.socket = socket;
-        this.input = socket.getInputStream();
-        this.output = socket.getOutputStream();
-        Thread reader = new Thread(this::readLoop);
-        reader.setDaemon(true);
-        reader.start();
+        /** data[5]=код режима звука, data[6]=raw сабвуфера (0 = -12, иначе level+12). */
+        void onState(byte[] data);
     }
 
-    /** Фоновое чтение: у BluetoothSocket нет таймаута, поэтому данные копятся в очереди. */
+    private final BluetoothDevice device;
+    private final Callback callback;
+
+    private volatile BluetoothSocket socket;
+    private volatile InputStream input;
+    private volatile OutputStream output;
+    /** Накопительные байты; пишется и разбирается только читателем. */
+    private final ByteArrayOutputStream pending = new ByteArrayOutputStream();
+    private volatile boolean connected;
+    private volatile boolean closed;
+
+    // Уловки состояния, обновляемые читателем.
+    private volatile String model;
+    private volatile Integer modeCode;
+    private volatile Integer wooferRaw;
+    private final Object modelLock = new Object();
+
+    public SoundbarClient(BluetoothDevice device, Callback callback) {
+        this.device = device;
+        this.callback = callback;
+    }
+
+    /** Подключение в фоне: сокет, определение модели, запрос состояния. */
+    public void connect() {
+        Thread worker = new Thread(this::connectBackground);
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void connectBackground() {
+        try {
+            BluetoothSocket s = device.createRfcommSocketToServiceRecord(SPP_UUID);
+            try {
+                s.connect();
+            } catch (IOException secure) {
+                s.close();
+                s = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
+                s.connect();
+            }
+            socket = s;
+            input = s.getInputStream();
+            output = s.getOutputStream();
+            connected = true;
+            Thread reader = new Thread(this::readLoop);
+            reader.setDaemon(true);
+            reader.start();
+
+            callback.onStatus("Соединение установлено, определяю модель…");
+            send(IDENTITY_REQUEST);
+            synchronized (modelLock) {
+                long deadline = System.currentTimeMillis() + 3000;
+                while (model == null && System.currentTimeMillis() < deadline) {
+                    modelLock.wait(50);
+                }
+            }
+            if (model == null) {
+                callback.onStatus("Саундбар не сообщил модель");
+                return;
+            }
+            callback.onStatus("Подключено: " + model);
+            send(STATE_REQUEST);
+        } catch (IOException error) {
+            connected = false;
+            callback.onStatus("Ошибка соединения: " + error.getMessage());
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            connected = false;
+            callback.onStatus("Подключение прервано");
+        }
+    }
+
+    public boolean isConnected() {
+        return connected;
+    }
+
+    /** Фоновое чтение: у BluetoothSocket нет таймаута, данные копятся в очереди. */
     private void readLoop() {
         try {
             byte[] buffer = new byte[256];
@@ -51,100 +118,145 @@ public final class SoundbarClient implements AutoCloseable {
                 if (count <= 0) {
                     break;
                 }
-                incoming.put(java.util.Arrays.copyOf(buffer, count));
+                pending.write(buffer, 0, count);
+                drain();
             }
-        } catch (IOException | InterruptedException error) {
-            // Соединение закрыто или поток прерван.
+        } catch (IOException error) {
+            // Соединение закрыто.
         } finally {
-            closed = true;
+            connected = false;
+            callback.onStatus("Отключено");
         }
     }
 
-    public static SoundbarClient connect(BluetoothDevice device) throws IOException {
-        BluetoothSocket socket = device.createRfcommSocketToServiceRecord(SPP_UUID);
+    /** Отправка кадра в саундбар (потокобезопасно). */
+    public void send(byte[] packet) {
+        OutputStream out = output;
+        if (out == null) {
+            return;
+        }
         try {
-            socket.connect();
-        } catch (IOException secure) {
-            socket.close();
-            socket = device.createInsecureRfcommSocketToServiceRecord(SPP_UUID);
-            socket.connect();
+            synchronized (this) {
+                out.write(packet);
+                out.flush();
+            }
+        } catch (IOException error) {
+            callback.onStatus("Ошибка отправки: " + error.getMessage());
         }
-        return new SoundbarClient(socket);
     }
 
-    /** Модель саундбара из кадра ED 06; бросает IOException, если модель не получена. */
-    public String identify() throws IOException {
-        send(IDENTITY_REQUEST);
-        for (Frame frame : readFrames()) {
-            if (frame.marker == 0xED && frame.command == 0x06) {
-                return frame.text();
-            }
-        }
-        throw new IOException("Саундбар не сообщил модель");
-    }
-
-    /** Текущее состояние: режим (код), сабвуфер (-12..6), уровни каналов (5 байт). */
-    public State state() throws IOException {
-        send(STATE_REQUEST);
-        State state = new State();
-        for (Frame frame : readFrames()) {
-            if (frame.marker != 0xEE || frame.payload.length == 0) {
-                continue;
-            }
-            switch (frame.command) {
-                case 4:
-                    state.modeCode = frame.payload[0] & 0xFF;
-                    break;
-                case 5: {
-                    int raw = frame.payload[0] & 0xFF;
-                    state.woofer = raw >= 6 && raw <= 18 ? raw - 12 : raw == 0 ? -12 : null;
-                    break;
-                }
-                case 6:
-                    if (frame.payload.length >= 5) {
-                        state.levels = new int[5];
-                        for (int index = 0; index < 5; index++) {
-                            state.levels[index] = frame.payload[index] & 0xFF;
-                        }
-                    }
-                    break;
-                case 0x15:
-                    if (state.modeCode != null && state.woofer != null) {
-                        return state;
-                    }
-                    break;
-                default:
-                    break;
-            }
-        }
-        throw new IOException("Саундбар не подтвердил текущее состояние");
-    }
-
-    public void setMode(int code) throws IOException {
+    /** Режим звука: EE 04. Коды: 0/6/8/9/10. */
+    public void setMode(int code) {
         sendSet(4, code, 0, 0, 0, 0);
     }
 
-    /** Сырое значение: 0 = -12, иначе уровень + 12. */
-    public void setWoofer(int raw) throws IOException {
-        sendSet(5, raw, 0, 0, 0, 0);
+    /**
+     * Сабвуфер: EE 05. Уровень -12..+6 (допустимы -12 и -6..+6).
+     * Сырое значение: -12 -> 0, иначе level+12 (6..18).
+     */
+    public void setWoofer(int level) {
+        int v = level <= -7 ? 0 : level + 12;
+        sendSet(5, v, 0, 0, 0, 0);
     }
 
-    /** Пять байт уровней каналов; порядок байтов = как в протоколе (b0..b4). */
-    public void setLevels(int b0, int b1, int b2, int b3, int b4) throws IOException {
-        sendSet(6, b0, b1, b2, b3, b4);
+    /** Эквалайзер: EE 06, пять байт с запечкованными полу-байтами (nibble = level+6). */
+    public void sendEq(byte[] payload) {
+        if (payload == null || payload.length < 5) {
+            return;
+        }
+        sendSet(6, payload[0], payload[1], payload[2], payload[3], payload[4]);
     }
 
-    private void sendSet(int command, int b0, int b1, int b2, int b3, int b4) throws IOException {
+    /** Синхронизация: EE 0x46, BCD-значение (максимум 0x97; точная шкала уточняется на устройстве). */
+    public void setSyncBcd(int bcd) {
+        sendSet(0x46, bcd & 0xFF, 0, 0, 0, 0);
+    }
+
+    // ---------- F3-команды (кадры ключей 0xF3) ----------
+
+    /** Сырой F3-кадр: keyA2=0xF3, keyB2=cmd, data0/data1. */
+    public void sendMenuKey(int cmd, int d0, int d1) {
+        sendKeyFrame(0xF3, cmd, d0, d1);
+    }
+
+    /** Открыть страницу TONE (F3 0x35 -> страница 0x17). */
+    public void openTone() { sendMenuKey(0x35, 0, 0); }
+
+    /** Открыть страницу CH LEVEL (F3 0x34 -> страница 0x10). */
+    public void openChLevel() { sendMenuKey(0x34, 0, 0); }
+
+    /** Открыть страницу SYNC (F3 0x36 -> страница 0x0d). */
+    public void openSyncPage() { sendMenuKey(0x36, 0, 0); }
+
+    /** Открыть страницу сабвуфера (F3 0x37 -> страница 4). */
+    public void openWooferPage() { sendMenuKey(0x37, 0, 0); }
+
+    /** Открыть эквалайзер (F3 0x3c). */
+    public void openEq() { sendMenuKey(0x3c, 0, 0); }
+
+    /** Вверх/увеличить значение (F3 0x1b): в меню — заголовок→значение, на значении — флип/инкремент. */
+    public void adjustUp() { sendMenuKey(0x1b, 0, 0); }
+
+    /** Вниз/уменьшить значение (F3 0x1c): в меню — заголовок→значение, на значении — флип/декремент. */
+    public void adjustDown() { sendMenuKey(0x1c, 0, 0); }
+
+    /** Следующий пункт меню (F3 0x0c -> клавиша 0x0b, 0x111ae4(1)); в TONE/CH LEVEL/EQ — предыдущая полоса. */
+    public void navNext() { sendMenuKey(0x0c, 0, 0); }
+
+    /** Предыдущий пункт меню (F3 0x42 -> клавиша 0x0c, 0x111ae4(0)); в TONE/CH LEVEL/EQ — следующая полоса. */
+    public void navPrev() { sendMenuKey(0x42, 0, 0); }
+
+    /** Enter/подтвердить (F3 0x40): фиксирует значение и закрывает контекст редактирования. */
+    public void sendEnter() { sendMenuKey(0x40, 0, 0); }
+
+    // ---------- F5-кадры (пункты меню) ----------
+
+    /** Кадр меню-пункта: keyA2=0xF5, keyB2=item, data0 = под-значение.
+     *  Рабочие пункты: 0x46 = SYNC (sub = BCD-значение), 0x47 = сервис-монитор,
+     *  0x48 = страница «OFF». Остальные известные пункты закрывают меню. */
+    public void sendMenuItem(int item, int sub) {
+        sendKeyFrame(0xF5, item, sub, 0);
+    }
+
+    /** Попытка открытия меню настроек (кандидат, проверяется на устройстве). */
+    public void openSettings() { sendMenuItem(0x19, 0); }
+
+    /** generic ключевой кадр: [1f][len1][00][00][1f][len2][kA2][kB2][d0][d1][xor2][xor1]. */
+    private void sendKeyFrame(int keyA2, int keyB2, int d0, int d1) {
+        int data0 = d0 & 0xFF;
+        int data1 = d1 & 0xFF;
+        int len2 = (2 + 1) * 8 + 4; // strlen2 = 2 -> 28
+        int xor2 = len2 ^ keyA2 ^ keyB2 ^ data0 ^ data1;
+        int strlenInner = 5 + 2; // [1f][len2][kA2][kB2][xor2] = 5 + 2 data
+        int len1 = (strlenInner + 1) * 8 + 4; // 68
+        int xor1 = len1 ^ 0x00 ^ 0x00 ^ 0x1F ^ len2 ^ keyA2 ^ keyB2 ^ data0 ^ data1 ^ xor2;
+        send(new byte[]{
+                (byte) 0x1F, (byte) len1, 0x00, 0x00,
+                (byte) 0x1F, (byte) len2, (byte) keyA2, (byte) keyB2,
+                (byte) data0, (byte) data1,
+                (byte) xor2, (byte) xor1
+        });
+    }
+
+    public void disconnect() {
+        closed = true;
+        connected = false;
+        BluetoothSocket s = socket;
+        if (s != null) {
+            try {
+                s.close();
+            } catch (IOException ignored) {
+                // Уже закрыт.
+            }
+        }
+    }
+
+    private void sendSet(int command, int b0, int b1, int b2, int b3, int b4) {
         send(new byte[]{(byte) 0xFF, (byte) 0xEE, 0x05, (byte) command,
                 (byte) b0, (byte) b1, (byte) b2, (byte) b3, (byte) b4});
     }
 
-    private void send(byte[] packet) throws IOException {
-        output.write(packet);
-        output.flush();
-    }
-
-    /** Кадр протокола: FF <маркер ED|EE> <длина> <команда> <полезная нагрузка>. */
+    /** Кадр протокола: FF &lt;маркер ED|EE&gt; &lt;длина&gt; &lt;команда&gt; &lt;полезная нагрузка&gt;. */
     private static final class Frame {
         final int marker;
         final int command;
@@ -165,30 +277,8 @@ public final class SoundbarClient implements AutoCloseable {
         }
     }
 
-    /** Чтение кадров: парсинг, затем ожидание данных с таймаутом 600 мс (как RECV_TIMEOUT). */
-    private Frame[] readFrames() throws IOException {
-        List<Frame> frames = new ArrayList<>();
-        long deadline = System.currentTimeMillis() + 2500;
-        while (System.currentTimeMillis() < deadline) {
-            parseFrames(frames);
-            long wait = Math.max(0, Math.min(600, deadline - System.currentTimeMillis()));
-            byte[] chunk;
-            try {
-                chunk = incoming.poll(wait, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-            if (chunk == null) {
-                break;
-            }
-            pending.write(chunk);
-        }
-        parseFrames(frames);
-        return frames.toArray(new Frame[0]);
-    }
-
-    private void parseFrames(List<Frame> frames) {
+    /** Обработка накопленных байтов: разбор кадров ED/EE, обновление состояния. */
+    private void drain() {
         byte[] buffer = pending.toByteArray();
         int consumed = 0;
         while (buffer.length - consumed >= 3) {
@@ -205,34 +295,56 @@ public final class SoundbarClient implements AutoCloseable {
             int command = buffer[consumed + 3] & 0xFF;
             byte[] payload = new byte[size - 4];
             System.arraycopy(buffer, consumed + 4, payload, 0, payload.length);
-            frames.add(new Frame(marker, command, payload));
             consumed += size;
+            handleFrame(marker, command, payload);
         }
         pending.reset();
         pending.write(buffer, consumed, buffer.length - consumed);
     }
 
-    /** Состояние саундбара; поля равны null, если не получены. */
-    public static final class State {
-        public Integer modeCode;
-        public Integer woofer;
-        public int[] levels;
-
-        public String modeName() {
-            if (modeCode == null) {
-                return null;
+    private void handleFrame(int marker, int command, byte[] payload) {
+        if (marker == 0xED && command == 0x06) {
+            model = payloadText(payload);
+            synchronized (modelLock) {
+                modelLock.notifyAll();
             }
-            for (int index = 0; index < MODE_CODES.length; index++) {
-                if (MODE_CODES[index] == modeCode) {
-                    return MODE_NAMES[index];
-                }
-            }
-            return null;
+            return;
+        }
+        if (marker != 0xEE || payload.length == 0) {
+            return;
+        }
+        switch (command) {
+            case 4:
+                modeCode = payload[0] & 0xFF;
+                break;
+            case 5:
+                wooferRaw = payload[0] & 0xFF;
+                break;
+            case 0x15:
+                publishState();
+                break;
+            default:
+                break;
         }
     }
 
-    @Override
-    public void close() throws IOException {
-        socket.close();
+    private void publishState() {
+        Integer mode = modeCode;
+        if (mode == null) {
+            return;
+        }
+        int woofer = wooferRaw == null ? 0 : wooferRaw;
+        byte[] data = new byte[7];
+        data[5] = mode.byteValue();
+        data[6] = (byte) woofer;
+        callback.onState(data);
+    }
+
+    private String payloadText(byte[] payload) {
+        int end = 0;
+        while (end < payload.length && payload[end] != 0) {
+            end++;
+        }
+        return new String(payload, 0, end, StandardCharsets.US_ASCII);
     }
 }

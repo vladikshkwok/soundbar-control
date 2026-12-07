@@ -56,7 +56,7 @@ if ($LASTEXITCODE) { throw "dex injection failed" }
 & "$buildTools\zipalign.exe" -f 4 "$build\app.withdex.apk" "$build\app.aligned.apk"
 if ($LASTEXITCODE) { throw "zipalign failed" }
 
-$keystore = "$build\debug.keystore"
+$keystore = Join-Path $root "debug.keystore"
 if (-not (Test-Path $keystore)) {
     & keytool -genkeypair -keystore $keystore -storepass android -keypass android `
         -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 `

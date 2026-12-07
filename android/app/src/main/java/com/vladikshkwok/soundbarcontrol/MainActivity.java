@@ -424,20 +424,19 @@ public class MainActivity extends Activity {
         settingsPage.setOrientation(LinearLayout.VERTICAL);
         pages.add(settingsPage);
         Section togglesSec = addSection(settingsPage, R.drawable.ic_settings, "Настройки звука");
-        togglesSec.content.addView(hint("Голосовое усиление — чётче речь; ночной режим — тише, без хрипов; группировка — единый звук всех динамиков; приватный тыл — тыл тише основного; виртуальный объём — эффект окружения; DRC — сглаживает громкость (тише у тихого, громче у громкого)."));
-        voiceSwitch = toggleRow(togglesSec.content, "Голосовое усиление", ITEM_VOICE);
-        nightSwitch = toggleRow(togglesSec.content, "Ночной режим", ITEM_NIGHT);
-        groupingSwitch = toggleRow(togglesSec.content, "Группировка звука", ITEM_GROUPING);
-        privateRearSwitch = toggleRow(togglesSec.content, "Приватный тыл", ITEM_PRIVATE);
-        virtualSwitch = toggleRow(togglesSec.content, "Виртуальный объём", ITEM_VIRTUAL);
+        voiceSwitch = toggleRow(togglesSec.content, "Голосовое усиление",
+                "Поднимает средние частоты — диалоги и голоса разборчивее на фоне музыки и эффектов.", ITEM_VOICE);
+        nightSwitch = toggleRow(togglesSec.content, "Ночной режим",
+                "Тише и мягче: убирает резкие пики и хрипы — удобно слушать ночью, не budя домашних.", ITEM_NIGHT);
+        groupingSwitch = toggleRow(togglesSec.content, "Группировка звука",
+                "Все динамики звучат как один источник — без разделения на зоны, единая сцена.", ITEM_GROUPING);
+        privateRearSwitch = toggleRow(togglesSec.content, "Приватный тыл",
+                "Тыл тише основного — surround-каналы не перебивают основную дорожку.", ITEM_PRIVATE);
+        virtualSwitch = toggleRow(togglesSec.content, "Виртуальный объём",
+                "Расширяет звуковую сцену — эффект присутствия, как в кинозале.", ITEM_VIRTUAL);
 
-        View sep = new View(this);
-        sep.setBackgroundColor(OUTLINE);
-        LinearLayout.LayoutParams sp2 = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
-        sp2.topMargin = dp(14); sp2.bottomMargin = dp(4);
-        togglesSec.content.addView(sep, sp2);
-
+        LinearLayout drcCol = new LinearLayout(this);
+        drcCol.setOrientation(LinearLayout.VERTICAL);
         LinearLayout drcRow = new LinearLayout(this);
         drcRow.setOrientation(LinearLayout.HORIZONTAL);
         drcRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -448,6 +447,7 @@ public class MainActivity extends Activity {
         drcRow.addView(drcLabel, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         drcSwitch = new Switch(this);
         styleSwitch(drcSwitch);
+        drcSwitch.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
         drcSwitch.setOnCheckedChangeListener((v, checked) -> {
             if (client == null || !client.isConnected()) {
                 drcSwitch.setChecked(!checked);
@@ -458,7 +458,9 @@ public class MainActivity extends Activity {
             log("DRC: " + (checked ? "вкл" : "выкл"));
         });
         drcRow.addView(drcSwitch);
-        togglesSec.content.addView(drcRow, rowParams(dp(4)));
+        drcCol.addView(drcRow);
+        drcCol.addView(hint("Сглаживает перепады громкости: тихое громче, громкое тише — удобно в фильмах с взрывами и шёпотом."), rowParams(dp(2)));
+        togglesSec.content.addView(drcCol, rowParams(dp(8)));
 
         // ================= СТРАНИЦА: ЖУРНАЛ =================
         LinearLayout logPage = new LinearLayout(this);
@@ -686,11 +688,14 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
-    private Switch toggleRow(LinearLayout parent, String label, int item) {
+    /** Строка переключателя: метка + свитч, под ними — описание режима. */
+    private Switch toggleRow(LinearLayout parent, String label, String description, int item) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(dp(48));
+        row.setMinimumHeight(dp(44));
         TextView t = new TextView(this);
         t.setText(label);
         t.setTextSize(14);
@@ -698,6 +703,8 @@ public class MainActivity extends Activity {
         row.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Switch s = new Switch(this);
         styleSwitch(s);
+        // фиксированный размер, иначе растягивается по высоте строки
+        s.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(32)));
         s.setOnCheckedChangeListener((v, checked) -> {
             if (client == null || !client.isConnected()) {
                 s.setChecked(!checked);
@@ -707,10 +714,12 @@ public class MainActivity extends Activity {
             sendToggle(item, checked);
         });
         row.addView(s);
+        col.addView(row);
+        col.addView(hint(description), rowParams(dp(2)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(4);
-        parent.addView(row, p);
+        p.topMargin = dp(8);
+        parent.addView(col, p);
         return s;
     }
 

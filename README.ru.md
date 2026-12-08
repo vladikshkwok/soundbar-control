@@ -4,8 +4,8 @@
 
 Два клиента, один протокол:
 
+- **Android-приложение** (`android/`) — нативное Java-приложение через RFCOMM SPP, без Gradle. Основной клиент.
 - **Windows CLI** (`soundbar.py`) — Python + pyserial через виртуальный COM-порт SPP-службы (фолбэк — AF_BTH-сокет).
-- **Android-приложение** (`android/`) — нативное Java-приложение через RFCOMM SPP, без Gradle.
 
 [English] · **Русский**
 

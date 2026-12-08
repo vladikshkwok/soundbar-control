@@ -4,8 +4,8 @@ Bluetooth Classic (SPP) control for the **Samsung HW-Q600F** soundbar — no rem
 
 Two clients, one protocol:
 
+- **Android app** (`android/`) — native Java over RFCOMM SPP, no Gradle. The main client.
 - **Windows CLI** (`soundbar.py`) — Python + pyserial over the SPP virtual COM port (AF_BTH socket fallback).
-- **Android app** (`android/`) — native Java over RFCOMM SPP, no Gradle.
 
 **English** · [Русский](README.ru.md)
 

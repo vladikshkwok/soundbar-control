@@ -88,6 +88,10 @@ Unit tests need no Bluetooth. Hardware smoke test (soundbar on, BT mode):
 python soundbar.py 4A:D1:A5:10:52:68 read
 ```
 
+### If the voice or the center disappears after a burst of test commands
+
+A batch of rapid SPP set commands can leave the soundbar's DSP in a transient state that is invisible in the settings: channel levels read 0, mode Standard — but the center channel processing is muted, and only the low end of the voice reaches the woofer. Changing mode or levels does not help; a full reset does — hold **+** and **−** on the soundbar.
+
 ## Community & related projects
 
 - [ha_samsung_soundbar_local](https://github.com/V4n1X/ha_samsung_soundbar_local) — Home Assistant integration with local control of Wi-Fi Samsung soundbars: HTTP/XML API on port 56001, woofer −12…+6, 7-band EQ presets, sound mode. Same control domain as this project but a different transport (LAN vs SPP); the HW-Q600F has no Wi-Fi, so it is SPP-only.

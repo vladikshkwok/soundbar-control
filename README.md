@@ -2,10 +2,7 @@
 
 Bluetooth Classic (SPP) control for the **Samsung HW-Q600F** soundbar — no remote needed.
 
-Two clients, one protocol:
-
-- **Android app** (`android/`) — native Java over RFCOMM SPP, no Gradle. The main client.
-- **Windows CLI** (`soundbar.py`) — Python + pyserial over the SPP virtual COM port (AF_BTH socket fallback).
+The core of this repository is the **Android app** (`android/`) — a native Java client over RFCOMM SPP, no Gradle. The **Windows CLI** (`soundbar.py`) is a secondary client for quick commands from a PC: Python + pyserial over the SPP virtual COM port (AF_BTH socket fallback).
 
 **English** · [Русский](README.ru.md)
 
@@ -21,6 +18,24 @@ Two clients, one protocol:
 Everything else — volume, tone (treble/bass), channel levels, toggles (Voice/Night/Grouping/Private Rear/Virtual), SYNC — is **remote-only** on the HW-Q600F: there is no SPP set command for them. The volume state frame EE 02 stays constant `6E 07 03 00 00` no matter what. The Android app covers tone/channel/toggle changes with sound profiles that emulate remote key presses.
 
 Master volume is controlled by the device: the Windows volume slider (AVRCP absolute volume) for the CLI, system volume for the app.
+
+## Android app
+
+The main client — everything below works on the soundbar over SPP, plus remote key emulation for the remote-only settings.
+
+- Auto-selects and auto-connects to the soundbar by name (name contains "soundbar" / "q-series" / "q600" — the MAC changes on re-pairing, the name does not).
+- Bottom navigation: **Home** (sound mode, woofer, DRC, sound profiles), **Equalizer** (7 bands, presets Ровный/Диалоги/Кино/Музыка, reset), **Journal** (frame log, EE command scan, DRC reset).
+- Sound profiles (Кино / Игры / Музыка / Ночной) apply mode + channel/tone levels + woofer + toggles in one tap via remote key emulation.
+- Every SPP frame is logged to `/sdcard/Android/data/com.vladikshkwok.soundbarcontrol/files/spp.log` with timestamps.
+
+Build (needs JDK 17+ and Android SDK with build-tools 36 and platform android-35; Gradle is not required):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+adb install -r android\soundbar-control.apk
+```
+
+Output: `android/soundbar-control.apk`, debug-signed with a stable `android/debug.keystore` (gitignored), minSdk 23 / target 35.
 
 ## Windows CLI
 
@@ -51,22 +66,6 @@ python soundbar.py 4A:D1:A5:10:52:68 woofer -3
 python soundbar.py 4A:D1:A5:10:52:68 eq 0 0 0 0 0 0 0
 python soundbar.py 4A:D1:A5:10:52:68 drc 1
 ```
-
-## Android app
-
-- Auto-selects and auto-connects to the soundbar by name (name contains "soundbar" / "q-series" / "q600" — the MAC changes on re-pairing, the name does not).
-- Bottom navigation: **Home** (sound mode, woofer, DRC, sound profiles), **Equalizer** (7 bands, presets Ровный/Диалоги/Кино/Музыка, reset), **Journal** (frame log, EE command scan, DRC reset).
-- Sound profiles (Кино / Игры / Музыка / Ночной) apply mode + channel/tone levels + woofer + toggles in one tap via remote key emulation.
-- Every SPP frame is logged to `/sdcard/Android/data/com.vladikshkwok.soundbarcontrol/files/spp.log` with timestamps.
-
-Build (needs JDK 17+ and Android SDK with build-tools 36 and platform android-35; Gradle is not required):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
-adb install -r android\soundbar-control.apk
-```
-
-Output: `android/soundbar-control.apk`, debug-signed with a stable `android/debug.keystore` (gitignored), minSdk 23 / target 35.
 
 ## Protocol (briefly)
 

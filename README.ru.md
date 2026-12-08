@@ -2,10 +2,7 @@
 
 Управление саундбаром **Samsung HW-Q600F** по Bluetooth Classic (SPP) — без пульта.
 
-Два клиента, один протокол:
-
-- **Android-приложение** (`android/`) — нативное Java-приложение через RFCOMM SPP, без Gradle. Основной клиент.
-- **Windows CLI** (`soundbar.py`) — Python + pyserial через виртуальный COM-порт SPP-службы (фолбэк — AF_BTH-сокет).
+Основа репозитория — **Android-приложение** (`android/`): нативное Java-приложение через RFCOMM SPP, без Gradle. **Windows CLI** (`soundbar.py`) — вторичный клиент для быстрых команд с ПК: Python + pyserial через виртуальный COM-порт SPP-службы (фолбэк — AF_BTH-сокет).
 
 [English] · **Русский**
 
@@ -21,6 +18,24 @@
 Всё остальное — громкость, тон (ВЧ/НЧ), уровни каналов, тумблеры (Voice/Night/Grouping/Private Rear/Virtual), SYNC — на HW-Q600F **только с пульта**: SPP-команды для них нет. Кадр состояния громкости EE 02 при этом остаётся константой `6E 07 03 00 00`. Android-приложение закрывает тон/каналы/тумблеры звуковыми профилями, эмулирующими нажатия кнопок пульта.
 
 Общая громкость управляется устройством: ползунком громкости Windows (AVRCP absolute volume) в CLI и системной громкостью в приложении.
+
+## Android-приложение
+
+Основной клиент — всё из списка ниже работает на саундбаре по SPP, плюс эмуляция кнопок пульта для настроек только с пульта.
+
+- Само находит саундбар по имени и подключается (имя содержит "soundbar" / "q-series" / "q600" — MAC при перепаривании меняется, имя нет).
+- Нижняя навигация: **Главная** (режим звука, сабвуфер, DRC, профили звука), **Эквалайзер** (7 полос, пресеты Ровный/Диалоги/Кино/Музыка, сброс), **Журнал** (лог кадров, скан EE-команд, сброс DRC).
+- Звуковые профили (Кино / Игры / Музыка / Ночной) применяют режим + уровни каналов/тона + сабвуфер + тумблеры одним нажатием через эмуляцию кнопок пульта.
+- Все SPP-кадры логируются в `/sdcard/Android/data/com.vladikshkwok.soundbarcontrol/files/spp.log` с таймстемпами.
+
+Сборка (нужны JDK 17+ и Android SDK с build-tools 36 и platform android-35; Gradle не требуется):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
+adb install -r android\soundbar-control.apk
+```
+
+Результат — `android/soundbar-control.apk`, подписан стабильным debug-ключом `android/debug.keystore` (в git не попадает), minSdk 23 / target 35.
 
 ## Windows CLI
 
@@ -51,22 +66,6 @@ python soundbar.py 4A:D1:A5:10:52:68 woofer -3
 python soundbar.py 4A:D1:A5:10:52:68 eq 0 0 0 0 0 0 0
 python soundbar.py 4A:D1:A5:10:52:68 drc 1
 ```
-
-## Android-приложение
-
-- Само находит саундбар по имени и подключается (имя содержит "soundbar" / "q-series" / "q600" — MAC при перепаривании меняется, имя нет).
-- Нижняя навигация: **Главная** (режим звука, сабвуфер, DRC, профили звука), **Эквалайзер** (7 полос, пресеты Ровный/Диалоги/Кино/Музыка, сброс), **Журнал** (лог кадров, скан EE-команд, сброс DRC).
-- Звуковые профили (Кино / Игры / Музыка / Ночной) применяют режим + уровни каналов/тона + сабвуфер + тумблеры одним нажатием через эмуляцию кнопок пульта.
-- Все SPP-кадры логируются в `/sdcard/Android/data/com.vladikshkwok.soundbarcontrol/files/spp.log` с таймстемпами.
-
-Сборка (нужны JDK 17+ и Android SDK с build-tools 36 и platform android-35; Gradle не требуется):
-
-```powershell
-powershell -ExecutionPolicy Bypass -File android\build-apk.ps1
-adb install -r android\soundbar-control.apk
-```
-
-Результат — `android/soundbar-control.apk`, подписан стабильным debug-ключом `android/debug.keystore` (в git не попадает), minSdk 23 / target 35.
 
 ## Протокол (кратко)
 

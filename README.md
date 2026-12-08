@@ -87,3 +87,10 @@ Unit tests need no Bluetooth. Hardware smoke test (soundbar on, BT mode):
 ```sh
 python soundbar.py 4A:D1:A5:10:52:68 read
 ```
+
+## Community & related projects
+
+- [ha_samsung_soundbar_local](https://github.com/V4n1X/ha_samsung_soundbar_local) — Home Assistant integration with local control of Wi-Fi Samsung soundbars: HTTP/XML API on port 56001, woofer −12…+6, 7-band EQ presets, sound mode. Same control domain as this project but a different transport (LAN vs SPP); the HW-Q600F has no Wi-Fi, so it is SPP-only.
+- Reddit r/Soundbars: [owner impressions](https://www.reddit.com/r/Soundbars/comments/1oczmxc/anyone_own_the_samsung_q600f_need_your_thoughts/), [best settings](https://www.reddit.com/r/Soundbars/comments/1y17il7/best_settings_for_samsung_q600f/), [settings tips](https://www.reddit.com/r/Soundbars/comments/1y9njw0/samsung_q600f_settings/).
+- [AVForums](https://www.avforums.com/threads/checking-currently-installed-firmware-on-samsung-soundbar.2307575) — Samsung soundbar threads (firmware, settings).
+- [DNS-shop.ru](https://www.dns-shop.ru/product/opinion/8e1fddbb37afd582/saundbar-samsung-hw-q600f-cernyj) — customer reviews in Russian.

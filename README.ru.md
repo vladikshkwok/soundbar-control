@@ -87,3 +87,10 @@ python -m unittest test_soundbar
 ```sh
 python soundbar.py 4A:D1:A5:10:52:68 read
 ```
+
+## Сообщество и связанные проекты
+
+- [ha_samsung_soundbar_local](https://github.com/V4n1X/ha_samsung_soundbar_local) — интеграция Home Assistant с локальным управлением Wi-Fi-саундбаров Samsung: HTTP/XML API на порту 56001, сабвуфер −12…+6, 7-полосные пресеты EQ, режим звука. Та же предметная область, но другой транспорт (LAN вместо SPP); у HW-Q600F нет Wi-Fi, поэтому только SPP.
+- Reddit r/Soundbars: [впечатления владельцев](https://www.reddit.com/r/Soundbars/comments/1oczmxc/anyone_own_the_samsung_q600f_need_your_thoughts/), [лучшие настройки](https://www.reddit.com/r/Soundbars/comments/1y17il7/best_settings_for_samsung_q600f/), [советы по настройке](https://www.reddit.com/r/Soundbars/comments/1y9njw0/samsung_q600f_settings/).
+- [AVForums](https://www.avforums.com/threads/checking-currently-installed-firmware-on-samsung-soundbar.2307575) — треды по саундбарам Samsung (прошивка, настройки).
+- [DNS-shop.ru](https://www.dns-shop.ru/product/opinion/8e1fddbb37afd582/saundbar-samsung-hw-q600f-cernyj) — отзывы покупателей на русском.
